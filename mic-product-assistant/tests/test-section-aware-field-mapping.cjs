@@ -202,7 +202,7 @@ function testExactPropertyMatchingAndUniqueLocators() {
 
   const customFillSource = sliceBetween(
     "  async function fillCustomProperties(",
-    "\n  async function fillSpecManagement("
+    "\n  async function getSequentialCustomPropertyRow("
   );
   assert.match(customFillSource, /getCustomPropertyEntries\(entries\)/);
   assert.match(customFillSource, /reserved\.has\(normalizedName\)/);
