@@ -118,7 +118,9 @@ jobs:
             - v0.3.6：更新后请重新加载扩展并刷新 MIC 产品编辑页，重新提取 Context / Category Schema；附加输入值必须来自真实产品资料
             - v0.3.7：严格区分 select、radio、checkbox 控件语义，单选采用精确选项匹配；支持 checkbox Other 动态输入
             - v0.3.7：按 MIC 页面 maxlength 拒绝超长值，避免静默截断；填充后重新提取 Context 并逐字段回读校验
-            - v0.3.7：插件弹窗展示校验通过、异常、未匹配和跳过字段；更新后需重新加载扩展并刷新 MIC 编辑页
+            - v0.3.7：插件弹窗展示校验通过、异常、未匹配和跳过字段；同名字段必须按板块、来源和控件类型定位
+            - v0.3.8：FOB价格模式作为内置字段处理，禁止进入自定义属性；自定义属性只接收“产品属性”板块字段
+            - v0.3.8：Context 增加自定义属性重名 warning 和重复控件 scope/index；回读校验按板块唯一定位；更新后需重新加载扩展并刷新 MIC 编辑页
           - **MIC Course Video Link Downloader v__VIDEO_VERSION__**
           
           ## 安装
