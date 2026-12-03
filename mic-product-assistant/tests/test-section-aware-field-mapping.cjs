@@ -45,7 +45,7 @@ const resolveFilledFieldIdentity = new Function(
 
 const shouldUseCustomProperty = new Function(
   "normalize",
-  sliceBetween("  function shouldUseCustomProperty(", "\n  const SECTION_ROOTS =") + "\nreturn shouldUseCustomProperty;"
+  sliceBetween("  function shouldUseCustomProperty(", "\n  function findSectionRoot(") + "\nreturn shouldUseCustomProperty;"
 )(normalize);
 
 const getCustomPropertyEntries = new Function(
