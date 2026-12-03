@@ -58,7 +58,7 @@ const makeEntryGetter = new Function(
   "normalize",
   "getAliases",
   "normalizeBulkSection",
-  sliceBetween("  function makeEntryGetter(", "\n  function fillProductNameBeforeCenterWord(") + "\nreturn makeEntryGetter;"
+  sliceBetween("  function makeEntryGetter(", "\n  function makeExactEntryGetter(") + "\nreturn makeEntryGetter;"
 )(normalize, getAliases, normalizeBulkSection);
 
 const wasDirectlyFilled = new Function(
