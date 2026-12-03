@@ -141,7 +141,9 @@ async function run() {
     "Category fields with an Other option must expose the generated companion-input capability");
   assert.ok(source.includes("value = selectedIsOther"),
     "Other extraction must preserve the selected option and companion value as a single readback field");
-  assert.ok(source.includes('return customValue ? `Other: ${customValue}` : "Other"'),
+  assert.ok(
+    source.includes('return customValue ? `Other: ${customValue}` : "Other"') ||
+    source.includes('return customValue ? "Other: " + customValue : "Other"'),
     "An empty Other companion must remain distinguishable from a populated Other value");
   assert.ok(source.includes("boxes.some(isOtherChoiceControl)"),
     "Checkbox properties must expose the Other companion capability too");
