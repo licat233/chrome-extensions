@@ -2,6 +2,7 @@
   if (window.__MIC_BULK_FILL_CONTENT_LOADED__) return;
   window.__MIC_BULK_FILL_CONTENT_LOADED__ = true;
   let cancelPendingCenterWordFill = null;
+  let activeFillDiagnostics = null;
 
   const MULTI_VALUE_KEYS = [
     "关键词",
@@ -121,7 +122,13 @@
       try {
         sendResponse(await fillPage(message.text || "", true));
       } catch (error) {
-        sendResponse({ filled: [], unmatched: [{ key: "错误", value: error.message }] });
+        sendResponse({
+          filled: [],
+          failed: [{ key: "插件执行", expected: "", actual: "", reason: error.message || "未知执行错误" }],
+          unmatched: [],
+          skipped: [],
+          validation: { status: "FAIL", method: "post-fill-context-readback", checkedCount: 0, passedCount: 0, failedCount: 1, unmatchedCount: 0, skippedCount: 0 }
+        });
       }
     })();
     return true;
@@ -153,7 +160,10 @@
         ...(typeof field.otherInputSupported === "boolean" ? { otherInputSupported: field.otherInputSupported } : {}),
         ...(field.otherInputLocator ? { otherInputLocator: field.otherInputLocator } : {}),
         ...(field.domLocator ? { domLocator: field.domLocator } : {}),
-        ...(typeof field.active === "boolean" ? { active: field.active } : {})
+        ...(typeof field.active === "boolean" ? { active: field.active } : {}),
+        ...(Number.isFinite(field.maxLength) && field.maxLength > 0 ? { maxLength: field.maxLength } : {}),
+        ...(Number.isFinite(field.nameMaxLength) && field.nameMaxLength > 0 ? { nameMaxLength: field.nameMaxLength } : {}),
+        ...(Number.isFinite(field.otherInputMaxLength) && field.otherInputMaxLength > 0 ? { otherInputMaxLength: field.otherInputMaxLength } : {})
       });
     };
 
@@ -196,7 +206,7 @@
 
     return {
       schema: "mic-product-edit-context/v1",
-      contractVersion: "1.1",
+      contractVersion: "1.2",
       purpose: "供 AI 理解当前 MIC 产品编辑页的可回填表单字段，并基于原值逐字段优化",
       extractedAt: new Date().toISOString(),
       page: { category },
@@ -255,6 +265,9 @@
             ...(field.options?.length ? { options: field.options } : {}),
             ...(typeof field.otherInputSupported === "boolean" ? { otherInputSupported: field.otherInputSupported } : {}),
             ...(field.otherInputLocator ? { otherInputLocator: field.otherInputLocator } : {}),
+            ...(Number.isFinite(field.maxLength) && field.maxLength > 0 ? { maxLength: field.maxLength } : {}),
+            ...(Number.isFinite(field.nameMaxLength) && field.nameMaxLength > 0 ? { nameMaxLength: field.nameMaxLength } : {}),
+            ...(Number.isFinite(field.otherInputMaxLength) && field.otherInputMaxLength > 0 ? { otherInputMaxLength: field.otherInputMaxLength } : {}),
             ...(field.domLocator ? { domLocator: field.domLocator } : {})
           }];
         });
@@ -274,7 +287,7 @@
 
     return {
       schema: "mic-category-form-schema/v1",
-      contractVersion: "1.0",
+      contractVersion: "1.1",
       purpose: "供 AI 复用某个 MIC 类别的真实表单结构；不包含当前产品值，不作为产品事实来源",
       capturedAt: context.extractedAt || new Date().toISOString(),
       category: {
@@ -356,6 +369,10 @@
       specRecommendationText: specHelpText || null,
       shippingTemplateBulkFill: Boolean(findSectionRoot("shipping")?.querySelector("select[name='logTemplateId']")),
       explicitOtherOptionSupported: true,
+      checkboxOtherInputSupported: true,
+      fieldMaxLengthMetadata: true,
+      strictOptionMatching: true,
+      fillPostVerification: true,
       productDetailBulkFill: false
     };
   }
@@ -415,31 +432,41 @@
       const boxes = [...block.querySelectorAll("input[type='checkbox'][name='propertyValue']")];
       const select = block.querySelector("select[name='propertyValue']");
       const other = block.querySelector("input.J-prop-other, input[name='industryPropOtherValue']");
-      const otherOption = Boolean(select && [...select.options].some((item) => {
-        const labels = [item.textContent, item.getAttribute("cz-html") || ""].map(normalize);
-        return item.value === "-1" || labels.some((label) =>
-          label === "other" || label === "others" || label === "其他" || label.startsWith("other")
-        );
-      }));
+      const otherOption = boxes.length
+        ? boxes.some(isOtherChoiceControl)
+        : Boolean(select && [...select.options].some((item) => {
+            const labels = [item.textContent, item.getAttribute("cz-html") || ""].map(normalize);
+            return item.value === "-1" || labels.some((optionLabel) =>
+              optionLabel === "other" || optionLabel === "others" || optionLabel === "其他" || optionLabel.startsWith("other")
+            );
+          }));
       const otherInputSupported = Boolean(other || otherOption);
       let value = "";
       let options = [];
       let controlType = "text";
+
       if (boxes.length) {
         controlType = "checkbox-group";
         options = boxes.map(choiceText);
-        value = boxes.filter((item) => item.checked).map((item) => item.value === "-1" && other?.value ? other.value : choiceText(item));
+        value = boxes.filter((item) => item.checked).map((item) => {
+          if (!isOtherChoiceControl(item)) return choiceText(item);
+          const customValue = String(other?.value || "").trim();
+          return customValue ? `Other: ${customValue}` : "Other";
+        });
       } else if (select) {
         controlType = "select";
         options = selectOptions(select);
         const selectedOption = select.options[select.selectedIndex];
         const selectedIsOther = select.value === "-1" ||
           [selectedOption?.textContent, selectedOption?.getAttribute("cz-html") || ""]
-            .some((label) => ["other", "others", "其他"].includes(normalize(label)));
-        value = selectedIsOther && otherInputSupported
-          ? String(other?.value || "").trim()
+            .some((optionLabel) => ["other", "others", "其他"].includes(normalize(optionLabel)));
+        const customValue = String(other?.value || "").trim();
+        value = selectedIsOther
+          ? (customValue ? `Other: ${customValue}` : "Other")
           : selectedOptionText(select);
       }
+
+      const otherMaxLength = Number(other?.getAttribute("maxlength") || 0);
       addField(section, {
         fieldName: label,
         fieldOrigin: "mic_standard_property",
@@ -454,6 +481,7 @@
             ? getDomLocator(other)
             : "input.J-prop-other, input[name='industryPropOtherValue']"
         } : {}),
+        ...(Number.isFinite(otherMaxLength) && otherMaxLength > 0 ? { otherInputMaxLength: otherMaxLength } : {}),
         domLocator: getDomLocator(select || boxes[0])
       });
     });
@@ -474,6 +502,7 @@
         required: isRequiredField(control.closest(".form-item")),
         controlType: "text",
         value: control.value || "",
+        ...(Number(control.getAttribute("maxlength") || 0) > 0 ? { maxLength: Number(control.getAttribute("maxlength")) } : {}),
         domLocator: getDomLocator(control)
       });
     });
@@ -482,6 +511,8 @@
       const nameInput = row.querySelector("input[name='customPropName']");
       const valueInput = row.querySelector("input[name='customPropValue']");
       if (!nameInput || !valueInput) return;
+      const valueMaxLength = Number(valueInput.getAttribute("maxlength") || 0);
+      const nameMaxLength = Number(nameInput.getAttribute("maxlength") || 0);
       addField(section, {
         fieldName: nameInput.value.trim() || `未命名自定义属性${index + 1}`,
         fieldOrigin: "user_added_custom_attribute",
@@ -489,6 +520,8 @@
         controlType: "custom-attribute-pair",
         value: valueInput.value || "",
         bulkFillFieldName: nameInput.value.trim() || `未命名自定义属性${index + 1}`,
+        ...(Number.isFinite(valueMaxLength) && valueMaxLength > 0 ? { maxLength: valueMaxLength } : {}),
+        ...(Number.isFinite(nameMaxLength) && nameMaxLength > 0 ? { nameMaxLength } : {}),
         domLocator: `${getDomLocator(nameInput)} + ${getDomLocator(valueInput)}`
       });
     });
@@ -653,12 +686,14 @@
     const fieldRoot = control.closest(".form-item, tr, .atom-faq__field") || control.parentElement;
     const type = (control.type || control.tagName || "text").toLowerCase();
     const isSelect = control.tagName === "SELECT";
+    const maxLength = Number(control.getAttribute("maxlength") || 0);
     addField(section, {
       fieldName,
       required: isRequiredField(fieldRoot),
       controlType: isSelect ? "select" : type,
       value: isSelect ? selectedOptionText(control) : control.value || "",
       options: isSelect ? selectOptions(control) : [],
+      ...(Number.isFinite(maxLength) && maxLength > 0 ? { maxLength } : {}),
       domLocator: getDomLocator(control),
       ...extra
     });
@@ -679,6 +714,12 @@
 
   function choiceText(control) {
     return cleanText(control.getAttribute("cz-html") || control.closest("label")?.textContent || control.value || "");
+  }
+
+  function isOtherChoiceControl(control) {
+    if (!control) return false;
+    const label = normalize(choiceText(control));
+    return control.value === "-1" || label === "other" || label === "others" || label === "其他" || label.startsWith("other");
   }
 
   function selectedOptionText(select) {
@@ -743,14 +784,179 @@
 
   async function fillPage(text, shouldApply) {
     const entries = parseBulkText(text);
-    const direct = await fillKnownMadeInChinaFields(entries, shouldApply);
+    const diagnostics = [];
+    activeFillDiagnostics = diagnostics;
+
+    let direct;
+    try {
+      direct = await fillKnownMadeInChinaFields(entries, shouldApply);
+    } finally {
+      activeFillDiagnostics = null;
+    }
+
     const directlyFilledKeys = new Set(direct.filled.map((item) => item.key));
-    const filled = [...direct.filled];
-    const unmatched = entries.filter((entry) =>
+    const attempted = [...direct.filled];
+    const unmatchedCandidates = entries.filter((entry) =>
       !wasDirectlyFilled(entry.key, directlyFilledKeys) && !shouldIgnoreUnboundEntry(entry.key)
     );
 
-    return { filled, unmatched, skippedHighlights: direct.skippedHighlights ?? 0 };
+    if (!shouldApply) {
+      return {
+        filled: attempted,
+        failed: [],
+        unmatched: unmatchedCandidates,
+        skipped: attempted.filter((item) => Number(item.score) === 0),
+        skippedHighlights: direct.skippedHighlights ?? 0,
+        validation: { status: "NOT_RUN", method: "dry-run" }
+      };
+    }
+
+    await sleep(250);
+    let verification;
+    try {
+      verification = validateFilledEntries(attempted);
+    } catch (error) {
+      verification = {
+        passed: [],
+        failed: attempted
+          .filter((item) => Number(item.score) !== 0)
+          .map((item) => ({
+            key: item.key,
+            expected: item.value,
+            actual: "",
+            target: item.target,
+            reason: `无法读取填充后的表单：${error.message}`
+          }))
+      };
+    }
+
+    const failed = [...verification.failed];
+    for (const issue of diagnostics) {
+      if (!failed.some((item) => normalize(item.key) === normalize(issue.key))) {
+        failed.push({
+          key: issue.key,
+          expected: issue.expected ?? "",
+          actual: issue.actual ?? "",
+          target: issue.target ?? "",
+          code: issue.code,
+          reason: issue.message
+        });
+      }
+    }
+
+    const failedKeys = new Set(failed.map((item) => normalize(item.key)));
+    const unmatched = unmatchedCandidates.filter((entry) => !failedKeys.has(normalize(entry.key)));
+    const skipped = attempted.filter((item) => Number(item.score) === 0);
+    const status = failed.length || unmatched.length
+      ? "FAIL"
+      : skipped.length
+        ? "PASS_PARTIAL"
+        : "PASS";
+
+    return {
+      filled: verification.passed,
+      failed,
+      unmatched,
+      skipped,
+      skippedHighlights: direct.skippedHighlights ?? 0,
+      validation: {
+        status,
+        method: "post-fill-context-readback",
+        checkedCount: verification.passed.length + verification.failed.length,
+        passedCount: verification.passed.length,
+        failedCount: failed.length,
+        unmatchedCount: unmatched.length,
+        skippedCount: skipped.length,
+        verifiedAt: new Date().toISOString()
+      }
+    };
+  }
+
+  function validateFilledEntries(filled) {
+    const context = extractProductEditContext();
+    const fields = (context.sections || []).flatMap((section) => section.fields || []);
+    const passed = [];
+    const failed = [];
+    const skipped = [];
+
+    for (const item of filled) {
+      if (Number(item.score) === 0) {
+        skipped.push(item);
+        continue;
+      }
+
+      const actualField = findContextFieldForKey(fields, item.key);
+      if (!actualField) {
+        failed.push({
+          key: item.key,
+          expected: item.value,
+          actual: "",
+          target: item.target,
+          reason: "填充后无法从 MIC 页面回读到对应字段"
+        });
+        continue;
+      }
+
+      if (contextValueMatches(item.value, actualField)) {
+        passed.push({ ...item, actual: actualField.value });
+      } else {
+        failed.push({
+          key: item.key,
+          expected: item.value,
+          actual: actualField.value,
+          target: item.target,
+          reason: "填充后回读值与预期不一致"
+        });
+      }
+    }
+
+    return { passed, failed, skipped };
+  }
+
+  function findContextFieldForKey(fields, key) {
+    const aliases = [String(key || "")];
+    if (key === "规格名称") aliases.push("规格1名称");
+    const specValue = String(key || "").match(/^规格值(\\d+)$/);
+    if (specValue) aliases.push(`规格1值${specValue[1]}`);
+    if (key === "发货期数量") aliases.push("发货期数量1");
+    if (key === "发货期时间") aliases.push("发货期时间1");
+
+    for (const alias of aliases) {
+      const match = fields.find((field) => normalize(field.fieldName) === normalize(alias));
+      if (match) return match;
+    }
+
+    for (const alias of aliases) {
+      const match = fields.find((field) => normalize(field.bulkFillFieldName || "") === normalize(alias));
+      if (match) return match;
+    }
+    return null;
+  }
+
+  function contextValueMatches(expected, actualField) {
+    const normalizeToken = (value) => String(value ?? "")
+      .replace(/^\s*other(?:s)?\s*[:：=]\s*/i, "")
+      .replace(/\u00a0/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase()
+      .replace(/×/g, "x")
+      .replace(/[–—]/g, "-");
+
+    const isChoiceGroup = actualField.controlType === "checkbox-group" || Array.isArray(actualField.value);
+    if (isChoiceGroup) {
+      const expectedValues = Array.isArray(expected) ? expected : splitValues(expected);
+      const actualValues = Array.isArray(actualField.value) ? actualField.value : splitValues(actualField.value);
+      const canonical = (values) => values.map(normalizeToken).filter(Boolean).sort();
+      return JSON.stringify(canonical(expectedValues)) === JSON.stringify(canonical(actualValues));
+    }
+
+    return normalizeToken(expected) === normalizeToken(actualField.value);
+  }
+
+  function recordFillIssue(key, code, message, details = {}) {
+    if (!activeFillDiagnostics) return;
+    activeFillDiagnostics.push({ key: key || "未知字段", code, message, ...details });
   }
 
   function wasDirectlyFilled(key, filledKeys) {
@@ -846,18 +1052,19 @@
     if (!value) return;
     const control = queryBinding(binding);
     if (!control || !isFillableKnownControl(control)) return;
-    if (shouldApply) {
-      applyProductNameWithoutBlur(control, value);
-    }
+    if (shouldApply && !applyProductNameWithoutBlur(control, value)) return;
     filled.push({ key: binding.key, value, target: `${binding.root} ${binding.selector}`, score: 120 });
   }
 
   function applyProductNameWithoutBlur(control, value) {
+    const fittedValue = fitControlValue(control, value, "产品名称");
+    if (fittedValue === null) return false;
     triggerFieldFocus(control);
-    setNativeValue(control, fitControlValue(control, value));
+    setNativeValue(control, fittedValue);
     dispatchFieldEvent(control, "beforeinput", window.InputEvent || Event, { inputType: "insertText", data: null });
     control.dispatchEvent(new Event("input", { bubbles: true }));
     control.dispatchEvent(new Event("change", { bubbles: true }));
+    return String(control.value || "") === fittedValue;
   }
 
   function fillSimpleBoundFields(get, shouldApply, filled, skipKeys = new Set()) {
@@ -867,7 +1074,7 @@
       if (!value) continue;
       const control = queryBinding(binding);
       if (!control || !isFillableKnownControl(control)) continue;
-      if (shouldApply) applyValue(control, value, binding.key);
+      if (shouldApply && !applyValue(control, value, binding.key)) continue;
       filled.push({ key: binding.key, value, target: `${binding.root} ${binding.selector}`, score: 120 });
     }
   }
@@ -899,7 +1106,10 @@
         onTimeout: () => resolve(null)
       });
     });
-    if (!result?.match) return;
+    if (!result?.match) {
+      recordFillIssue("中心词", "CENTER_WORD_NOT_MATCHED", "MIC 没有生成与中心词完全匹配的候选项；请重新提取当前 Context 并选择真实候选词。", { expected: requestedValues.join("; ") });
+      return;
+    }
 
     selectSingleCenterWord(result.match, result.controls);
     filled.push({
@@ -1014,7 +1224,7 @@
     const controls = getCenterWordControls();
     if (!controls.length) return null;
     for (const requested of requestedValues) {
-      const match = controls.find((control) => sameOption(requested, centerWordText(control)));
+      const match = controls.find((control) => sameOptionExact(requested, centerWordText(control)));
       if (match) return { match, controls };
     }
     return null;
@@ -1159,7 +1369,7 @@
       const control = await getSequentialKeywordControl(index, shouldApply);
       if (!control) break;
       const value = keywordValues[index];
-      if (shouldApply) applyValue(control, value, `关键词${index + 1}`);
+      if (shouldApply && !applyValue(control, value, `关键词${index + 1}`)) break;
       filled.push({ key: index === 0 ? "关键词" : `关键词${index + 1}`, value, target: `textarea[name='prodKeyword'] #${index + 1}`, score: 120 });
     }
   }
@@ -1194,6 +1404,7 @@
     }
 
     let skippedHighlights = 0;
+    const appliedValues = [];
     for (let index = 0; index < values.length; index += 1) {
       const control = await getSequentialHighlightControl(index, shouldApply);
       if (!control) {
@@ -1201,10 +1412,14 @@
         break;
       }
       const { key, value } = values[index];
-      if (shouldApply) applyValue(control, value, key);
+      if (shouldApply && !applyValue(control, value, key)) {
+        skippedHighlights = values.length - index;
+        break;
+      }
       filled.push({ key, value, target: `#highlightRoot textarea #${index + 1}`, score: 120 });
+      appliedValues.push(shouldApply ? control.value : value);
     }
-    if (shouldApply) syncModuleJson("J-highlightJsonStr", "highlight", values.slice(0, values.length - skippedHighlights).map((item) => item.value));
+    if (shouldApply) syncModuleJson("J-highlightJsonStr", "highlight", appliedValues);
     return skippedHighlights;
   }
 
@@ -1255,15 +1470,21 @@
       if (!block) break;
 
       const textareas = block.querySelectorAll("textarea");
+      let appliedQuestion = "";
+      let appliedAnswer = "";
       if (question && textareas[0]) {
-        if (shouldApply) applyModuleTextareaValue(textareas[0], question);
-        filled.push({ key: `FAQ问题${index + 1}`, value: question, target: `#faqRoot question #${index + 1}`, score: 120 });
+        if (!shouldApply || applyModuleTextareaValue(textareas[0], question, `FAQ问题${index + 1}`)) {
+          appliedQuestion = shouldApply ? textareas[0].value : question;
+          filled.push({ key: `FAQ问题${index + 1}`, value: question, target: `#faqRoot question #${index + 1}`, score: 120 });
+        }
       }
       if (answer && textareas[1]) {
-        if (shouldApply) applyModuleTextareaValue(textareas[1], answer);
-        filled.push({ key: `FAQ答案${index + 1}`, value: answer, target: `#faqRoot answer #${index + 1}`, score: 120 });
+        if (!shouldApply || applyModuleTextareaValue(textareas[1], answer, `FAQ答案${index + 1}`)) {
+          appliedAnswer = shouldApply ? textareas[1].value : answer;
+          filled.push({ key: `FAQ答案${index + 1}`, value: answer, target: `#faqRoot answer #${index + 1}`, score: 120 });
+        }
       }
-      faqValues.push({ question, answer });
+      if (appliedQuestion || appliedAnswer) faqValues.push({ question: appliedQuestion, answer: appliedAnswer });
     }
     if (shouldApply) syncModuleJson("J-faqJsonStr", "faq", faqValues);
   }
@@ -1354,17 +1575,10 @@
       if (!block) continue;
 
       if (block.getAttribute("cz-type") === "checkbox") {
-        const values = splitValues(value);
-        const boxes = [...block.querySelectorAll("input[type='checkbox']")];
-        for (const box of boxes) {
-          const label = box.getAttribute("cz-html") || box.closest("label")?.textContent || "";
-          const shouldCheck = values.some((item) => sameOption(item, label));
-          if (shouldApply && box.checked !== shouldCheck) box.click();
-          if (shouldApply) syncCheckedAttribute(box, shouldCheck);
-        }
+        if (!(await fillCheckboxGroupOrOther(block, value, shouldApply, key))) continue;
       } else {
         const select = block.querySelector("select");
-        if (!select || !(await fillSelectOrOther(select, value, block, shouldApply))) continue;
+        if (!select || !(await fillSelectOrOther(select, value, block, shouldApply, key))) continue;
       }
 
       filled.push({ key, value, target: `.J-stand-prop ${english}`, score: 120 });
@@ -1385,17 +1599,10 @@
       if (!value || alreadyFilled.has(normalize(label)) || alreadyFilled.has(normalize(english))) continue;
 
       if (block.getAttribute("cz-type") === "checkbox") {
-        const values = splitValues(value);
-        const boxes = [...block.querySelectorAll("input[type='checkbox']")];
-        for (const box of boxes) {
-          const optionLabel = box.getAttribute("cz-html") || box.closest("label")?.textContent || "";
-          const shouldCheck = values.some((item) => sameOption(item, optionLabel));
-          if (shouldApply && box.checked !== shouldCheck) box.click();
-          if (shouldApply) syncCheckedAttribute(box, shouldCheck);
-        }
+        if (!(await fillCheckboxGroupOrOther(block, value, shouldApply, label || english))) continue;
       } else {
         const select = block.querySelector("select");
-        if (!select || !(await fillSelectOrOther(select, value, block, shouldApply))) continue;
+        if (!select || !(await fillSelectOrOther(select, value, block, shouldApply, label || english))) continue;
       }
 
       filled.push({ key: label || english, value, target: `.J-stand-prop ${english || label}`, score: 115 });
@@ -1421,7 +1628,7 @@
 
       const nameInput = specGroup.querySelector("input[name='specName'], .J-inp-specName");
       if (group.name && nameInput) {
-        if (shouldApply) applyValue(nameInput, group.name, `规格${index + 1}名称`);
+        if (shouldApply && !applyValue(nameInput, group.name, `规格${index + 1}名称`)) continue;
         filled.push({ key: index === 0 ? "规格名称" : `规格${index + 1}名称`, value: group.name, target: `specName #${index + 1}`, score: 120 });
       }
 
@@ -1429,7 +1636,7 @@
         const valueInput = await getSequentialSpecValueInput(specGroup, valueIndex, shouldApply);
         if (!valueInput) break;
         const value = group.values[valueIndex];
-        if (shouldApply) applyValue(valueInput, value, `规格${index + 1}值${valueIndex + 1}`);
+        if (shouldApply && !applyValue(valueInput, value, `规格${index + 1}值${valueIndex + 1}`)) break;
         filled.push({ key: index === 0 ? `规格值${valueIndex + 1}` : `规格${index + 1}值${valueIndex + 1}`, value, target: `specValue group ${index + 1} #${valueIndex + 1}`, score: 120 });
       }
     }
@@ -1690,7 +1897,7 @@
       const value = get(entry.value);
       const rowValue = entry.closest(".J-selfprop")?.querySelector("input[name='customPropValue']");
       if (!value || !rowValue) continue;
-      if (shouldApply) applyValue(rowValue, value, entry.value);
+      if (shouldApply && !applyValue(rowValue, value, entry.value)) continue;
       filled.push({ key: entry.value, value, target: `customProp ${entry.value}`, score: 120 });
     }
 
@@ -1720,8 +1927,9 @@
       const nameInput = row.querySelector("input[name='customPropName']");
       const valueInput = row.querySelector("input[name='customPropValue']");
       if (shouldApply) {
-        applyValue(nameInput, entry.key, "自定义属性名");
-        applyValue(valueInput, entry.value, entry.key);
+        const nameApplied = applyValue(nameInput, entry.key, "自定义属性名");
+        const valueApplied = applyValue(valueInput, entry.value, entry.key);
+        if (!nameApplied || !valueApplied) continue;
       }
       filled.push({ key: entry.key, value: entry.value, target: `customProp ${entry.key}`, score: 120 });
       usedCustomKeys.add(normalize(entry.key));
@@ -1734,7 +1942,7 @@
       if (usedCustomKeys.has(normalizedName)) continue;
       const value = get(normalizedName);
       if (!value) continue;
-      if (shouldApply) applyValue(control, value, normalizedName);
+      if (shouldApply && !applyValue(control, value, normalizedName)) continue;
       filled.push({ key: normalizedName, value, target: "customProp", score: 110 });
     }
   }
@@ -2119,7 +2327,9 @@
     if (!uniqueSelects.length) return;
 
     if (shouldApply) {
-      for (const select of uniqueSelects) fillSelect(select, value);
+      for (const select of uniqueSelects) {
+        if (!fillSelect(select, value, "计量单位")) return;
+      }
     }
 
     filled.push({ key: "计量单位", value, target: "计量单位下拉框", score: 115 });
@@ -2198,9 +2408,16 @@
     const values = splitValues(value);
     const root = findSectionRoot("otherInfo");
     const boxes = root ? [...root.querySelectorAll("input[name='prodPaymentType']")] : [];
+    const unmatchedValues = values.filter((item) => !boxes.some((box) =>
+      sameOptionExact(item, box.getAttribute("cz-html") || box.closest("label")?.textContent || "")
+    ));
+    if (unmatchedValues.length) {
+      recordFillIssue("支付方式", "OPTION_NOT_FOUND", `MIC 页面不存在这些付款方式：${unmatchedValues.join(", ")}`, { expected: value });
+      return;
+    }
     for (const box of boxes) {
-      const label = box.closest("label")?.textContent || "";
-      const shouldCheck = values.some((item) => sameOption(item, label));
+      const label = box.getAttribute("cz-html") || box.closest("label")?.textContent || "";
+      const shouldCheck = values.some((item) => sameOptionExact(item, label));
       if (shouldApply && box.checked !== shouldCheck) box.click();
       if (shouldApply) syncCheckedAttribute(box, shouldCheck);
     }
@@ -2238,7 +2455,7 @@
       const value = get(key);
       const control = root.querySelector(selector);
       if (!value || !control) continue;
-      if (shouldApply) applyValue(control, value, key);
+      if (shouldApply && !applyValue(control, value, key)) continue;
       filled.push({ key, value, target: selector, score: 115 });
     }
   }
@@ -2323,11 +2540,11 @@
       const { numInput, dayInput } = row;
       const { num, day } = values[index];
       if (num && numInput) {
-        if (shouldApply) applyValue(numInput, num, `发货期数量${index + 1}`);
+        if (shouldApply && !applyValue(numInput, num, `发货期数量${index + 1}`)) continue;
         filled.push({ key: `发货期数量${index + 1}`, value: num, target: `stockingNum #${index + 1}`, score: 120 });
       }
       if (day && dayInput) {
-        if (shouldApply) applyValue(dayInput, day, `发货期时间${index + 1}`);
+        if (shouldApply && !applyValue(dayInput, day, `发货期时间${index + 1}`)) continue;
         filled.push({ key: `发货期时间${index + 1}`, value: day, target: `stockingDay #${index + 1}`, score: 120 });
       }
     }
@@ -2369,7 +2586,101 @@
     });
   }
 
-  async function fillSelectOrOther(select, value, block, shouldApply = true) {
+  async function fillCheckboxGroupOrOther(block, value, shouldApply = true, key = "") {
+    const boxes = [...block.querySelectorAll("input[type='checkbox'][name='propertyValue'], input[type='checkbox']")];
+    if (!boxes.length) return false;
+
+    const otherBox = boxes.find(isOtherChoiceControl) || null;
+    const findOtherInput = () =>
+      block.querySelector("input.J-prop-other, input[name='industryPropOtherValue']") || null;
+    const selected = new Set();
+    const customValues = [];
+
+    for (const token of splitValues(value)) {
+      const explicitOther = token.match(/^other(?:s)?\s*[:：=]\s*(.+)$/i);
+      if (explicitOther) {
+        if (!otherBox) {
+          recordFillIssue(key, "OTHER_OPTION_MISSING", "该复选属性没有 Other 选项，无法填写自定义值。", { expected: token });
+          return false;
+        }
+        selected.add(otherBox);
+        customValues.push(explicitOther[1].trim());
+        continue;
+      }
+
+      const match = boxes.find((box) => sameOptionExact(token, choiceText(box)));
+      if (match) {
+        selected.add(match);
+        if (isOtherChoiceControl(match)) {
+          const existing = findOtherInput();
+          if (existing?.value.trim()) customValues.push(existing.value.trim());
+        }
+        continue;
+      }
+
+      if (otherBox) {
+        selected.add(otherBox);
+        customValues.push(token);
+      } else {
+        recordFillIssue(key, "OPTION_NOT_FOUND", `复选属性没有匹配选项：${token}`, { expected: token });
+        return false;
+      }
+    }
+
+    if (shouldApply) {
+      for (const box of boxes) {
+        const shouldCheck = selected.has(box);
+        if (box.checked !== shouldCheck) box.click();
+        syncCheckedAttribute(box, shouldCheck);
+      }
+    }
+
+    if (customValues.length) {
+      if (!otherBox) return false;
+      let otherInput = findOtherInput();
+      if (shouldApply && !otherInput) {
+        await waitFor(() => Boolean(findOtherInput()), 1200);
+        otherInput = findOtherInput();
+      }
+      if (!otherInput) {
+        recordFillIssue(key, "OTHER_INPUT_MISSING", "已选择 Other，但 MIC 没有生成对应的自定义输入框。", { expected: customValues.join(", ") });
+        return false;
+      }
+
+      if (shouldApply) {
+        otherInput.disabled = false;
+        if (otherInput.style) otherInput.style.display = "";
+        const customValue = [...new Set(customValues)].join(", ");
+        if (!applyValue(otherInput, customValue, key)) return false;
+      }
+
+      const expectedCustom = [...new Set(customValues)].join(", ");
+      if (shouldApply && normalizeVerificationText(otherInput.value) !== normalizeVerificationText(expectedCustom)) {
+        recordFillIssue(key, "OTHER_INPUT_MISMATCH", "Other 自定义值回读不一致。", { expected: expectedCustom, actual: otherInput.value });
+        return false;
+      }
+    } else if (selected.has(otherBox)) {
+      const otherInput = findOtherInput();
+      if (otherInput && !String(otherInput.value || "").trim()) {
+        recordFillIssue(key, "OTHER_INPUT_EMPTY", "Other 已选中，但对应的自定义输入框为空。");
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  function normalizeVerificationText(value) {
+    return String(value ?? "")
+      .replace(/\u00a0/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase()
+      .replace(/×/g, "x")
+      .replace(/[–—]/g, "-");
+  }
+
+  async function fillSelectOrOther(select, value, block, shouldApply = true, key = "") {
     const rawValue = String(value ?? "").trim();
     const explicitOtherValue = rawValue.match(/^other(?:s)?\s*[:：=]\s*(.+)$/i);
     const normalizedValue = normalize(rawValue);
@@ -2410,27 +2721,29 @@
         await waitFor(() => Boolean(findOtherInput()), requestedCustomValue ? 1200 : 1500);
         otherInput = findOtherInput();
       }
-      if (!otherInput) return !requestedCustomValue;
+      if (!otherInput) {
+        if (requestedCustomValue) recordFillIssue(key, "OTHER_INPUT_MISSING", "MIC 没有生成 Other 自定义输入框。", { expected: requestedCustomValue });
+        return !requestedCustomValue;
+      }
 
       otherInput.disabled = false;
       if (otherInput.style) otherInput.style.display = "";
 
       if (requestedCustomValue) {
-        applyValue(otherInput, requestedCustomValue, "Other");
-        return normalize(otherInput.value) === normalize(requestedCustomValue);
+        if (!applyValue(otherInput, requestedCustomValue, key)) return false;
+        const matches = normalizeVerificationText(otherInput.value) === normalizeVerificationText(requestedCustomValue);
+        if (!matches) recordFillIssue(key, "OTHER_INPUT_MISMATCH", "Other 自定义值回读不一致。", { expected: requestedCustomValue, actual: otherInput.value });
+        return matches;
       }
 
-      // Selecting Other is not complete when MIC has rendered a blank
-      // companion input. Do not report a false success to the user/EAO.
       return Boolean(String(otherInput.value || "").trim());
     };
 
-    // "Other: E-Paper" is accepted for clarity. Prefer the custom value alone
-    // (e.g. "E-Paper"); both forms select Other and fill its companion input.
     const option = explicitOther
       ? findOtherOption()
       : [...select.options].find((item) =>
-          sameOption(rawValue, item.textContent) || sameOption(rawValue, item.getAttribute("cz-html") || "")
+          sameOptionExact(rawValue, item.textContent) ||
+          sameOptionExact(rawValue, item.getAttribute("cz-html") || "")
         );
 
     if (option) {
@@ -2439,18 +2752,19 @@
       return fillCompanion(customValue);
     }
 
-    // A product-specific value not present in the select must use the real
-    // Other option and its dynamically-rendered companion input.
     const otherOption = findOtherOption();
-    if (!otherOption || explicitOther) return false;
+    if (!otherOption) {
+      recordFillIssue(key, "OPTION_NOT_FOUND", `下拉框没有精确匹配选项或 Other：${rawValue}`, { expected: rawValue });
+      return false;
+    }
     if (!(await selectOption(otherOption))) return false;
     return fillCompanion(customValue);
   }
 
-  function sameOption(value, label) {
-    const a = normalize(value).replace(/pixels?/g, "").replace(/inch|英寸/g, "");
-    const b = normalize(label).replace(/pixels?/g, "").replace(/inch|英寸/g, "");
-    return Boolean(a && b && (a === b || a.includes(b) || b.includes(a)));
+  function sameOptionExact(value, label) {
+    const a = normalize(value);
+    const b = normalize(label);
+    return Boolean(a && b && a === b);
   }
 
   function isFillableKnownControl(control) {
@@ -2582,42 +2896,51 @@
   }
 
   function applyValue(control, value, key) {
+    if (!control) return false;
     const type = (control.getAttribute("type") || "").toLowerCase();
     if (type === "checkbox" || type === "radio") {
       fillChoice(control, value);
-      return;
+      return true;
     }
 
     if (control.tagName === "SELECT") {
-      fillSelect(control, value);
-      return;
+      return fillSelect(control, value, key);
     }
+
+    const fittedValue = fitControlValue(control, value, key);
+    if (fittedValue === null) return false;
 
     if (control.isContentEditable) {
       triggerFieldFocus(control);
-      control.textContent = fitControlValue(control, value);
+      control.textContent = fittedValue;
       dispatchEditableEvents(control);
-      return;
+      return String(control.textContent || "") === fittedValue;
     }
 
-    const fittedValue = fitControlValue(control, value);
-
     if (isRichModuleTextarea(control)) {
-      fillByUserLikeTextInput(control, fittedValue);
-      return;
+      return fillByUserLikeTextInput(control, fittedValue);
     }
 
     triggerFieldFocus(control);
     setNativeValue(control, fittedValue);
     dispatchEditableEvents(control);
-
+    return String(control.value ?? "") === fittedValue;
   }
 
-  function fitControlValue(control, value) {
+  function fitControlValue(control, value, key = "") {
     const text = String(value ?? "");
-    const maxLength = Number(control.getAttribute("maxlength") || control.maxLength || -1);
+    const maxLengthAttribute = control?.getAttribute?.("maxlength");
+    const maxLength = maxLengthAttribute === null || maxLengthAttribute === undefined
+      ? 0
+      : Number(maxLengthAttribute);
     if (Number.isFinite(maxLength) && maxLength > 0 && text.length > maxLength) {
-      return text.slice(0, maxLength);
+      recordFillIssue(
+        key,
+        "MAX_LENGTH_EXCEEDED",
+        `字段最多允许 ${maxLength} 个字符，输入内容为 ${text.length} 个字符；已跳过该字段，未截断填入。`,
+        { maxLength, actualLength: text.length, expected: text }
+      );
+      return null;
     }
     return text;
   }
@@ -2632,12 +2955,16 @@
     const inserted = document.execCommand?.("insertText", false, value);
     if (!inserted) setNativeValue(control, value);
     dispatchEditableEvents(control);
+    return String(control.value ?? "") === String(value ?? "");
   }
 
-  function applyModuleTextareaValue(control, value) {
+  function applyModuleTextareaValue(control, value, key = "") {
+    const fittedValue = fitControlValue(control, value, key);
+    if (fittedValue === null) return false;
     triggerFieldFocus(control);
-    setNativeValue(control, fitControlValue(control, value));
+    setNativeValue(control, fittedValue);
     dispatchEditableEvents(control);
+    return String(control.value ?? "") === fittedValue;
   }
 
   function setNativeValue(control, value) {
@@ -2656,9 +2983,7 @@
     }
   }
 
-  function fillSelect(select, value) {
-    triggerFieldFocus(select);
-    const normalizedValue = normalize(value);
+  function fillSelect(select, value, key = "") {
     const normalizedAliases = unitAliases(value).map(normalize);
     const option = [...select.options].find((item) => {
       const optionValues = [
@@ -2668,17 +2993,18 @@
         item.getAttribute("cz-html")
       ].map(normalize);
       return optionValues.some((optionValue) =>
-        optionValue && (optionValue.includes(normalizedValue) || normalizedValue.includes(optionValue) || normalizedAliases.includes(optionValue))
+        optionValue && (sameOptionExact(value, optionValue) || normalizedAliases.includes(optionValue))
       );
     });
-    if (option) {
-      select.value = option.value;
-    } else {
-      const other = [...select.options].find((item) => item.value === "99" || item.value === "-1" || normalize(item.textContent).includes("其他") || normalize(item.textContent).includes("other"));
-      if (other) select.value = other.value;
+    if (!option) {
+      recordFillIssue(key, "OPTION_NOT_FOUND", `下拉框没有精确匹配选项：${String(value ?? "")}`, { expected: value });
+      return false;
     }
+    triggerFieldFocus(select);
+    select.value = option.value;
     syncSelectAttribute(select);
     dispatchEditableEvents(select);
+    return select.value === option.value;
   }
 
   function syncSelectAttribute(select) {

@@ -1,6 +1,6 @@
 # MIC Product Assistant
 
-这是一个本地 Chrome 插件，用来提取 Made-in-China 产品编辑页表单上下文，并把 Hermes agent / AI 生成的产品资料文本自动填入 Made-in-China 产品上传/修改页面。
+这是一个本地 Chrome 插件，用来提取 Made-in-China 产品编辑页表单上下文，并把 AI 生成的产品资料文本自动填入 Made-in-China 产品上传/修改页面。
 
 插件现在按页面板块填充，不再用全页面字段猜测。每个板块会先绑定自己的 DOM 区域，再只在这个区域里查找和填写输入框，避免 A 板块的信息误填到 B 板块。
 
@@ -17,8 +17,9 @@
 
 1. 打开 Made-in-China 产品上传或修改页面
 2. 点击浏览器右上角插件图标
-3. 粘贴 Hermes skill 生成的产品资料
+3. 粘贴 EAF MIC 产品优化与填充 Skill 生成的产品资料
 4. 点击“填充当前页面”
+5. 查看插件弹窗的回读校验报告；只有实际值与预期一致的字段才计为成功，异常字段修正后再填
 
 也可以先复制好整段资料，然后点“读取剪贴板并填充”。
 
@@ -33,9 +34,9 @@
 - 用户通过“添加自定义属性”手动新增的属性
 - 当前定价模式及该模式下正在启用的价格字段
 
-`select`、`radio`、`checkbox` 字段会包含 `options: [...]`，让 AI 知道优化值必须从 MIC 平台选项中选择。`产品展示` 和 `产品详情` 不参与一键提取。`运费信息` 中的 `运费模板` 会从当前页面提取为真实 select 字段及 options；默认选择“官方物流运费模板（默认推荐）”，选项不存在时不虚报成功。
+`select`、`radio`、`checkbox` 字段会包含 `options: [...]`。select/radio 只接受一个精确选项；checkbox 可多选。只有字段明确支持 Other 动态输入时，才允许用 `Other: 自定义值` 写入附加输入框。`产品展示` 和 `产品详情` 不参与一键提取。`运费信息` 中的 `运费模板` 会从当前页面提取为真实 select 字段及 options；默认选择“官方物流运费模板（默认推荐）”，选项不存在时不虚报成功。
 
-从插件 0.2.23 起，提取结果还会包含 contractVersion: 1.1 和 capabilities。capabilities 描述当前插件/页面可执行能力，例如单选中心词、当前已渲染关键词槽位、是否支持继续添加关键词、插件关键词协议技术输入上限、亮点/FAQ 技术能力。这些 ceiling 字段只描述插件能处理多少输入，不代表 MIC 平台当前允许/推荐填写多少。AI/Hermes 应由当前 EAO MIC Platform Rules 决定业务数量，并用运行时能力确认页面/插件是否能执行。
+当前产品编辑 Context 的 contractVersion 为 1.2，类别 Schema 的 contractVersion 为 1.1。提取结果包含 capabilities，并为输入字段提供 maxLength、nameMaxLength 和 otherInputMaxLength（页面实际提供时）。capabilities 描述单选中心词、关键词/亮点/FAQ、自定义属性、规格组、Other 动态输入和填充后回读校验等实际能力。ceiling 只描述插件能处理多少输入，不代表 MIC 平台当前允许/推荐填写多少。EAF Skill 必须按当前 MIC 运营规则决定业务数量，并按真实控件类型和字段长度生成文本。
 
 提取结果里的 `fieldName` 表示当前页面的具体表单槽位，`bulkFillFieldName` 表示生成回填文本时应使用的字段名。例如多个规格值槽位会提取为 `规格1值1`、`规格1值2`，但它们的 `bulkFillFieldName` 都是 `规格值`，AI 应生成 `规格值：A; B`。
 
@@ -94,21 +95,21 @@
 - 产品属性不存在跨类别通用的固定字段集合；以当前编辑页 Context 或已保存的 Category Form Schema 为准。
 - 标准属性的 `options` 必须按 MIC 当前页面提供的选项处理，不要从旧类别模板猜测。
 - 当前编辑页 Context 的优先级高于已保存的 Category Form Schema，因为 MIC 可能调整类别字段。
-- `中心词` 页面为单选；插件会从当前候选中匹配并同步单一选择。
+- `中心词` 页面为单选；插件只接受与当前候选项精确匹配的单个词，不再使用产品标题短语部分匹配。
 - 插件的 `keywordPluginInputCeiling` 只是技术输入上限，不代表 MIC 当前业务规则允许或推荐填写多少关键词。
 - `FOB价格设置` 会根据实际输出字段选择一口价/阶梯价/区间价；不要混用多种价格模式字段。
 - `规格管理` 与 FOB 定价模式相互独立。
 - `运费信息` 的 `运费模板` 属于 canonical Bulk Fill 文本；只有当前页面实际支持的选项才可回填。`产品展示` 与 `产品详情` 仍不属于 canonical Bulk Fill。
-- 未知价格、MOQ、包装、港口、认证、IP、交期等值必须留空，由上游 EAO 事实层决定，插件不负责猜测。
+- 未知价格、MOQ、包装、港口、认证、IP、交期等值必须留空，由 EAF `mic-product-optimization` 事实层决定，插件不负责猜测。
 
 ## 推荐入口
 
-在 EAO 中优先使用 `armor-mic-product-optimization` 做产品事实、关键词、类别 Schema 和 Listing 决策；本仓库中的 `mic-made-in-china-fill` 只维护 Chrome Bulk Fill 文本协议，不再承担产品知识或 MIC 运营策略。
+在 EAF 中使用共享技能 `operations/mic-product-optimization/SKILL.md` 完成产品事实、关键词、类别 Schema 和 Listing 决策；使用 `operations/mic-made-in-china-fill/SKILL.md` 将审核后的内容转换为插件填充文本并检查回读结果。插件本身不承担产品知识或 MIC 运营策略。
 
 ## 0.3.1｜FAQ 与标准属性回填保护
 
 - FAQ 技术回填上限由 10 组增加到 12 组；实际可回填数量仍取决于编辑页存在的 FAQ 行与添加按钮。
-- 当前编辑上下文中的 MIC 标准属性新增 `otherInputSupported`，表示此字段在提取时是否存在实际的“其他”自定义输入框。
+- 当前编辑上下文中的 MIC 标准属性提供 `otherInputSupported` 和 `otherInputLocator`；select 与 checkbox-group 均可在页面提供动态输入时填写 Other 自定义值。
 - 当目标值不在标准属性下拉选项内，且页面不存在自定义输入控件时，插件不再仅选择 `Other` 并把字段虚报为已完成。
 - 更新后在 Chrome 扩展程序页面点击“重新加载”，重新提取 MIC 产品 JSON，以获取正确的 `faqPluginInputCeiling: 12` 和自定义输入能力信息。
 - **注意**：插件只负责表单字段映射，不会验证产品型号、认证或价格。提交 MIC 页面前仍需检查实际保存结果。
@@ -135,8 +136,8 @@
 
 - 用户明确要求选择 **Other** 且当前 MIC select 实际包含该选项时，按合法选项直接选择，不再误判为空值/占位符。
 - 当下拉没有 Other 时不可硬填；需要表示具体自定义技术数值时，仍要求真实的 Other 附加输入框，否则不报告成功。
-- 导出能力新增 `explicitOtherOptionSupported: true`；旧版导出没有该标志，EAO V2 校验只能报告部分可回填。
-- 用 `node tests/test-explicit-other.cjs` 运行插件端的最小回归测试。
+- 导出能力新增 `explicitOtherOptionSupported: true`；旧版导出没有该标志，历史填充流程只能报告部分可回填。
+- 用 `node tests/test-explicit-other.cjs`、`node tests/test-fill-validation.cjs`、`node tests/test-center-word-deferred.cjs` 和 `node tests/test-specification-context.cjs` 运行插件回归测试。
 
 
 ### v0.3.5 — 标题生成中心词的空态处理
@@ -154,3 +155,13 @@
 - 也支持显式写法 `显示技术：Other: E-Paper`。
 - 如果只提交 `Other`，但页面已生成的附加输入框仍为空，插件不会把该字段计为成功。
 - 更新后重新加载 Chrome 扩展并刷新 MIC 产品编辑页，再重新提取 Context / Category Schema。
+
+## 0.3.7｜控件语义、长度保护与填充后回读校验
+
+- 表单 Context 与 Category Schema 增加字段 `maxLength`、自定义属性名称长度及 Other 附加输入长度元数据。
+- `select` 与中心词改为精确选项匹配，不再使用部分字符串包含匹配；单选框不会因为输入包含某个选项，就错误地只选中该选项。
+- `checkbox-group` 支持 `Other: 自定义值`，选择 Other 后等待 MIC 动态输入框并写入实际值；回读 Context 会保留 Other 及自定义值。
+- 文本超过页面 `maxlength` 时拒绝写入并报告 `MAX_LENGTH_EXCEEDED`，不再静默截断。
+- 填充结束后重新提取页面 Context，逐字段比对预期值与实际值。只有回读一致的字段计入成功。
+- 插件弹窗显示验证通过、异常、未匹配和跳过字段；异常包含字段名及原因。
+- 更新后在 Chrome 扩展程序页面点击“重新加载”，刷新 MIC 编辑页，再重新导出当前 Context / Category Schema。旧版导出没有长度元数据和回读验证能力。
