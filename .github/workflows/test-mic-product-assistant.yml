@@ -35,6 +35,10 @@ jobs:
         working-directory: mic-product-assistant
         run: node tests/test-explicit-other.cjs
 
+      - name: Fill validation and post-fill readback regression
+        working-directory: mic-product-assistant
+        run: node tests/test-fill-validation.cjs
+
       - name: Deferred center word extraction and fill regression
         working-directory: mic-product-assistant
         run: node tests/test-center-word-deferred.cjs
