@@ -49,6 +49,22 @@ assert.equal(ready.active, true);
 assert.deepEqual(ready.options, ["label", "tag"]);
 assert.deepEqual(ready.value, ["label"]);
 
+const centerWordCandidates = [{ word: "label" }, { word: "shelf" }, { word: "paper" }];
+const findCenterWord = new Function(
+  "getCenterWordControls",
+  "sameOptionExact",
+  "centerWordText",
+  `${functionSource("  function findMatchingCenterWord(", "\n  function getCenterWordBox(")}\nreturn findMatchingCenterWord;`
+)(
+  () => centerWordCandidates,
+  (a, b) => String(a || "").toLowerCase().replace(/\\s+/g, "") === String(b || "").toLowerCase().replace(/\\s+/g, ""),
+  control => control.word
+);
+assert.equal(findCenterWord(["Electronic Shelf Label"]), null,
+  "A product title phrase must not partially match the single candidate 'label'");
+assert.equal(findCenterWord(["label"]).match.word, "label",
+  "The exact center-word candidate must match");
+
 const fillSource = functionSource(
   "  async function fillCenterWord(",
   "\n  function triggerTitleBlurForCenterWords("
@@ -57,13 +73,14 @@ function fillCenterWordWith(mockMatch) {
   let selected = 0;
   let blurred = 0;
   const fill = new Function(
-    "splitValues", "findMatchingCenterWord", "createCenterWordSnapshot", "SIMPLE_FIELD_BINDINGS",
+    "queueMicrotask", "splitValues", "findMatchingCenterWord", "createCenterWordSnapshot", "SIMPLE_FIELD_BINDINGS",
     "queryBinding", "triggerTitleBlurForCenterWords", "waitForFreshMatchingCenterWord",
-    "selectSingleCenterWord", "centerWordText", "centerWordLocator",
+    "selectSingleCenterWord", "centerWordText", "centerWordLocator", "recordFillIssue",
     `let cancelPendingCenterWordFill = null;
 ${fillSource}
 return fillCenterWord;`
   )(
+    callback => Promise.resolve().then(callback),
     value => String(value || "").split(";").map(x => x.trim()).filter(Boolean),
     () => null,
     () => ({ controls: new Set(), signature: "" }),
@@ -79,7 +96,8 @@ return fillCenterWord;`
     },
     () => { selected += 1; },
     control => control.word,
-    () => "input[name='prodCenterWord']"
+    () => "input[name='prodCenterWord']",
+    () => {}
   );
   return { fill, getSelected: () => selected, getBlurred: () => blurred };
 }

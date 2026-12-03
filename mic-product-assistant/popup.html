@@ -36,6 +36,15 @@
         <button id="clear" class="button" type="button">清空输入框</button>
       </div>
 
+      <section id="resultPanel" class="result-panel" hidden aria-live="polite">
+        <div class="result-heading">
+          <strong id="resultTitle">填充结果</strong>
+          <span id="resultStatus"></span>
+        </div>
+        <p id="resultSummary"></p>
+        <ul id="resultItems"></ul>
+      </section>
+
       <div id="progressWrap" class="progress-wrap" hidden>
         <div class="progress-label">正在填充...</div>
         <div class="progress-track" role="progressbar" aria-label="填充进度">

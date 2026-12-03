@@ -191,7 +191,7 @@ async function testDynamicSpecificationFill() {
     parseSpecGroups,
     getSequentialSpecGroup,
     getSequentialSpecValueInput,
-    (input, value) => { input.value = value; }
+    (input, value) => { input.value = value; return true; }
   );
 
   const specNameInput = { value: "" };
@@ -223,4 +223,3 @@ testDynamicSpecificationFill()
     console.error(error);
     process.exitCode = 1;
   });
-

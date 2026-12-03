@@ -5,7 +5,7 @@ const path = require("node:path");
 
 const source = fs.readFileSync(path.join(__dirname, "..", "content.js"), "utf8");
 const start = source.indexOf("  async function fillSelectOrOther(");
-const end = source.indexOf("  function sameOption(", start);
+const end = source.indexOf("  function sameOptionExact(", start);
 assert.ok(start >= 0 && end > start, "MIC property-selection helper must exist");
 
 const normalize = value => String(value || "")
@@ -23,24 +23,28 @@ function makeFill({ onChange = () => {} } = {}) {
   };
   const fill = new Function(
     "normalize",
-    "sameOption",
+    "sameOptionExact",
     "triggerFieldFocus",
     "syncSelectAttribute",
     "dispatchEditableEvents",
     "applyValue",
     "waitFor",
+    "recordFillIssue",
+    "normalizeVerificationText",
     source.slice(start, end) + "\nreturn fillSelectOrOther;"
   )(
     normalize,
-    sameOption,
+    (a, b) => normalize(a) === normalize(b),
     () => events.push("focus"),
     () => events.push("sync"),
     control => {
       events.push("change");
       onChange(control);
     },
-    (control, value) => { control.value = value; },
-    waitFor
+    (control, value) => { control.value = value; return true; },
+    waitFor,
+    () => {},
+    value => String(value || "").replace(/^other\\s*[:：=]\\s*/i, "").replace(/\\s+/g, " ").trim().toLowerCase()
   );
   return { fill, events };
 }
@@ -95,6 +99,20 @@ async function run() {
   assert.equal(delayedCompanion.disabled, false);
   assert.equal(delayedCompanion.style.display, "");
 
+  field = select([opt("QR Code Display", "1"), opt("Multi-language Text", "2"), opt("Price + Barcode", "3"), opt("Other", "-1")]);
+  const combinedContentInput = { value: "", disabled: true, style: { display: "none" } };
+  result = makeFill({
+    onChange: control => {
+      if (control.value === "-1") combinedContentInput.visible = true;
+    }
+  });
+  assert.equal(await result.fill(field, "QR Code Display; Multi-language Text; Price + Barcode", {
+    querySelector: () => combinedContentInput.visible ? combinedContentInput : null
+  }, true), true,
+  "A multi-concept value for a single-select field must use Other instead of fuzzy-matching the first option");
+  assert.equal(field.value, "-1");
+  assert.equal(combinedContentInput.value, "QR Code Display; Multi-language Text; Price + Barcode");
+
   field = select([opt("LCD", "1"), opt("Other", "-1")]);
   const directCompanion = { value: "", disabled: true, style: { display: "none" } };
   result = makeFill();
@@ -121,8 +139,12 @@ async function run() {
     "Both edit Context and Category Schema must preserve otherInputSupported");
   assert.match(source, /const otherInputSupported = Boolean\(other \|\| otherOption\)/,
     "Category fields with an Other option must expose the generated companion-input capability");
-  assert.match(source, /value = selectedIsOther && otherInputSupported/,
-    "A blank Other companion must not be exported as the literal value Other");
+  assert.ok(source.includes("value = selectedIsOther"),
+    "Other extraction must preserve the selected option and companion value as a single readback field");
+  assert.ok(source.includes('return customValue ? `Other: ${customValue}` : "Other"'),
+    "An empty Other companion must remain distinguishable from a populated Other value");
+  assert.ok(source.includes("boxes.some(isOtherChoiceControl)"),
+    "Checkbox properties must expose the Other companion capability too");
 
   console.log("MIC_OTHER_COMPANION_INPUT_TEST=PASS");
 }

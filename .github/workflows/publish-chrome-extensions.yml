@@ -105,7 +105,7 @@ jobs:
           - **MIC Product Assistant v__MIC_VERSION__**
             - 支持导出当前产品 Context
             - 支持导出 `mic-category-form-schema/v1`
-            - 可用于 EAO 的 MIC Category Form Schema 工作流
+            - 由 EAF 的 MIC 产品优化与填充 Skill 使用，支持产品资料生成、Listing 填充及回读校验
             - v0.3.1：最多回填 12 组 FAQ（由页面实际可添加行数决定）
             - v0.3.1：标准属性匹配失败且没有自定义输入框时，不再虚报成功
             - v0.3.2：支持提取并回填运费模板，导出自定义属性新增能力与页面容量
@@ -116,6 +116,9 @@ jobs:
             - v0.3.5：产品名称为空、中心词候选尚未生成时也导出动态 `中心词` 字段；标题更新后等待 MIC 候选并仅在真实选中时报告成功
             - v0.3.6：Context / Category Schema 暴露 Other 附加输入能力；自动选择 Other 后等待并填写动态输入框，空白附加输入不再虚报成功
             - v0.3.6：更新后请重新加载扩展并刷新 MIC 产品编辑页，重新提取 Context / Category Schema；附加输入值必须来自真实产品资料
+            - v0.3.7：严格区分 select、radio、checkbox 控件语义，单选采用精确选项匹配；支持 checkbox Other 动态输入
+            - v0.3.7：按 MIC 页面 maxlength 拒绝超长值，避免静默截断；填充后重新提取 Context 并逐字段回读校验
+            - v0.3.7：插件弹窗展示校验通过、异常、未匹配和跳过字段；更新后需重新加载扩展并刷新 MIC 编辑页
           - **MIC Course Video Link Downloader v__VIDEO_VERSION__**
           
           ## 安装
@@ -128,7 +131,7 @@ jobs:
           6. 选择解压后的插件目录。
           7. 更新后在 chrome://extensions/ 重新加载插件，并刷新 MIC 产品编辑页。
           
-          Release ZIP 只包含 Chrome 运行所需文件，不包含仓库中的开发补丁、Hermes Skill、MHTML 调试资料等开发文件。
+          Release ZIP 只包含 Chrome 运行所需文件，不包含仓库中的开发补丁、内部 Skill、MHTML 调试资料等开发文件。
           EOF
           sed -i "s/__RELEASE_DATE__/$(date -u +%Y-%m-%d)/g" RELEASE_NOTES.md
           sed -i "s/__FORM_VERSION__/$(jq -r '.version' armor-form-extractor/manifest.json)/g" RELEASE_NOTES.md
