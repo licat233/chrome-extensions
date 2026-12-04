@@ -170,5 +170,3 @@ jobs:
               --title "Chrome Extensions Pack — $(date -u +%Y-%m-%d)" \
               --notes-file RELEASE_NOTES.md
           fi
-
-[executed on device: armor-nas (5f965572-7d26-4c06-82e1-be3d22583b96)]
