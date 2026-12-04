@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "MIC Product Assistant",
   "description": "Extract, understand, and fill Made-in-China product edit page fields.",
-  "version": "0.3.10",
+  "version": "0.3.11",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -38,3 +38,5 @@
     }
   ]
 }
+
+[executed on device: armor-nas (5f965572-7d26-4c06-82e1-be3d22583b96)]
