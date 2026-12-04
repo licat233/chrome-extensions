@@ -134,6 +134,7 @@ jobs:
             - v0.3.10：产品 Context contractVersion 1.3、类别 Schema 1.2；新增 maxlength 覆盖统计、重复控件 domScope/domIndex，以及 U+FFFD 选项文本编码异常 warning
             - v0.3.11：产品 Context contractVersion 1.4；FOB 价格区新增单规格/混批 MOQ 策略单选组提取，并为 MOQ、SKU 单价、库存等输入字段输出 active/disabled 状态，避免把禁用状态下的默认库存 0 当成真实库存
             - v0.3.12：类别 Schema contractVersion 1.3；从产品 Context 转换时保留 FOB MOQ、SKU 单价与库存字段的 disabled 状态，避免类别结构导出丢失控件启用/禁用信息；类别 Schema 不含当前产品 value，active/disabled 仅表示导出时的页面状态快照
+            - v0.3.13：产品 Context contractVersion 1.5；以 nonEmptyFieldCount 取代含义模糊的 populatedFieldCount，并为字段提供 valueState / valueStateCounts，区分非空值、初始 DOM 值、变化值、占位值和未渲染动态字段；明确这些状态不代表产品事实或人工确认
           - **MIC Course Video Link Downloader v__VIDEO_VERSION__**
           
           ## 安装
