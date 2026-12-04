@@ -105,3 +105,10 @@
 - 产品 Context 会单独导出“最小起订量设置” radio-group 的 options、当前 value、active、disabled 和 DOM 定位信息。
 - `active` 表示控件当前可见且未禁用；`disabled` 反映浏览器原生控件禁用状态。
 - MOQ、SKU 单价、库存等输入框保留页面原始 value，并额外导出 active/disabled；特别是禁用输入框中的库存 `0` 不得解释为已确认的实际库存。
+
+
+### 类别 Schema 控件状态（v0.3.12）
+
+- `mic-category-form-schema/v1` 不包含当前产品字段的 `value`，只保存可复用的表单结构。
+- 字段 `active` 与 `disabled` 均应从当前产品 Context 原样保留；`active` 表示采集时可见且未禁用，`disabled` 表示浏览器原生控件禁用状态。
+- 类别 Schema 的控件状态是采集时的页面状态快照，不应代替当前产品编辑页最新 Context；填充前仍须以当前页面 Context 为准。
