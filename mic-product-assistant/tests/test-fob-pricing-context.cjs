@@ -19,12 +19,14 @@ const getScopedDomIndex = () => 0;
 const choiceText = control => control.label;
 const selectedOptionText = () => "";
 const selectOptions = () => [];
+const getControlValueState = () => "unchanged_from_initial";
+const getControlGroupValueState = () => "unchanged_from_initial";
 
 const addControlField = new Function(
-  "isRequiredField", "selectedOptionText", "selectOptions", "getDomLocator",
+  "isRequiredField", "selectedOptionText", "selectOptions", "getDomLocator", "getControlValueState",
   sliceBetween("  function addControlField(", "\n  function addFobControlField(") +
     "\nreturn addControlField;"
-)(isRequiredField, selectedOptionText, selectOptions, getDomLocator);
+)(isRequiredField, selectedOptionText, selectOptions, getDomLocator, getControlValueState);
 
 const addFobControlField = new Function(
   "addControlField", "isVisible",
@@ -33,10 +35,10 @@ const addFobControlField = new Function(
 )(addControlField, isVisible);
 
 const addFobChoiceGroupField = new Function(
-  "isRequiredField", "choiceText", "isVisible", "getDomLocator", "getScopedDomIndex", "SECTION_ROOTS",
+  "isRequiredField", "choiceText", "isVisible", "getDomLocator", "getScopedDomIndex", "SECTION_ROOTS", "getControlGroupValueState",
   sliceBetween("  function addFobChoiceGroupField(", "\n  function addChoiceGroupField(") +
     "\nreturn addFobChoiceGroupField;"
-)(isRequiredField, choiceText, isVisible, getDomLocator, getScopedDomIndex, SECTION_ROOTS);
+)(isRequiredField, choiceText, isVisible, getDomLocator, getScopedDomIndex, SECTION_ROOTS, getControlGroupValueState);
 
 let currentRoot = null;
 const extractFobPricing = new Function(
