@@ -139,5 +139,3 @@ function testEnabledStrategyAndInputsExposeCurrentValues() {
 testInactiveDefaultsAreNotReportedAsActive();
 testEnabledStrategyAndInputsExposeCurrentValues();
 console.log("MIC_FOB_PRICING_CONTEXT_TEST=PASS");
-
-[executed on device: armor-nas (5f965572-7d26-4c06-82e1-be3d22583b96)]
