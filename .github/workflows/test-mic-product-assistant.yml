@@ -54,3 +54,13 @@ jobs:
       - name: Dynamic specification context regression
         working-directory: mic-product-assistant
         run: node tests/test-specification-context.cjs
+
+      - name: Context extraction quality regression
+        working-directory: mic-product-assistant
+        run: node tests/test-context-quality.cjs
+
+      - name: FOB pricing context regression
+        working-directory: mic-product-assistant
+        run: node tests/test-fob-pricing-context.cjs
+
+[executed on device: armor-nas (5f965572-7d26-4c06-82e1-be3d22583b96)]
