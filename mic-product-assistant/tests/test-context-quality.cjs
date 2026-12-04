@@ -214,6 +214,7 @@ function testCategorySchemaPreservesDisabledState() {
             controlType: "radio-group",
             active: false,
             disabled: true,
+            valueState: "unchanged_from_initial",
             value: "混批最小起订量",
             options: ["单规格最小起订量", "混批最小起订量"]
           },
@@ -226,6 +227,7 @@ function testCategorySchemaPreservesDisabledState() {
             controlType: "text",
             active: true,
             disabled: false,
+            valueState: "unchanged_from_initial",
             value: "0",
             maxLength: 9
           },
@@ -267,18 +269,109 @@ function testCategorySchemaPreservesDisabledState() {
   assert.equal(stock.disabled, false, "Category Schema must preserve enabled input state");
   assert.equal(Object.hasOwn(moq, "value"), false, "Category Schema must not retain product values");
   assert.equal(Object.hasOwn(stock, "value"), false, "Category Schema must not retain product values");
+  assert.equal(Object.hasOwn(moq, "valueState"), false, "Category Schema must not retain current-page value state");
+  assert.equal(Object.hasOwn(stock, "valueState"), false, "Category Schema must not retain current-page value state");
   assert.equal(fields.some(field => field.fieldName === "FOB价格模式"), false);
   assert.equal(fields.some(field => field.fieldName === "当前产品自定义属性"), false);
+}
+
+function testControlValueState() {
+  const getControlValueState = new Function(
+    sliceBetween("  function getControlValueState(", "\n  function getControlGroupValueState(") +
+      "\nreturn getControlValueState;"
+  )();
+
+  const getControlGroupValueState = new Function(
+    "getControlValueState",
+    sliceBetween("  function getControlGroupValueState(", "\n  function summarizeContextFields(") +
+      "\nreturn getControlGroupValueState;"
+  )(getControlValueState);
+
+  assert.equal(
+    getControlValueState({ tagName: "INPUT", type: "text", value: "0", defaultValue: "0" }),
+    "unchanged_from_initial"
+  );
+  assert.equal(
+    getControlValueState({ tagName: "INPUT", type: "text", value: "25", defaultValue: "0" }),
+    "changed_since_initial"
+  );
+  assert.equal(
+    getControlValueState({ tagName: "INPUT", type: "radio", checked: true, defaultChecked: true }),
+    "unchanged_from_initial"
+  );
+  assert.equal(
+    getControlValueState({ tagName: "INPUT", type: "radio", checked: false, defaultChecked: true }),
+    "changed_since_initial"
+  );
+
+  const optionA = { defaultSelected: true, selected: true };
+  const optionB = { defaultSelected: false, selected: false };
+  const select = { tagName: "SELECT", multiple: false, options: [optionA, optionB] };
+  assert.equal(getControlValueState(select), "unchanged_from_initial");
+  optionA.selected = false;
+  optionB.selected = true;
+  assert.equal(getControlValueState(select), "changed_since_initial");
+
+  assert.equal(
+    getControlGroupValueState([
+      { tagName: "INPUT", type: "checkbox", checked: false, defaultChecked: false },
+      { tagName: "INPUT", type: "checkbox", checked: true, defaultChecked: true }
+    ]),
+    "unchanged_from_initial"
+  );
+  assert.equal(
+    getControlGroupValueState([
+      { tagName: "INPUT", type: "checkbox", checked: true, defaultChecked: false },
+      { tagName: "INPUT", type: "checkbox", checked: false, defaultChecked: false }
+    ]),
+    "changed_since_initial"
+  );
+  assert.equal(getControlGroupValueState([]), "not_comparable");
+}
+
+function testContextSummaryDistinguishesNonEmptyFromInitialState() {
+  const hasExtractedValue = new Function(
+    sliceBetween("  function hasExtractedValue(", "\n  function getControlValueState(") +
+      "\nreturn hasExtractedValue;"
+  )();
+  const summarizeContextFields = new Function(
+    "hasExtractedValue",
+    sliceBetween("  function summarizeContextFields(", "\n  function getPreferredOptionLabel(") +
+      "\nreturn summarizeContextFields;"
+  )(hasExtractedValue);
+
+  const summary = summarizeContextFields([
+    { value: "请选择", valueState: "placeholder" },
+    { value: "个", valueState: "unchanged_from_initial" },
+    { value: "0", valueState: "changed_since_initial" },
+    { value: "", valueState: "unchanged_from_initial" },
+    { value: "", valueState: "not_rendered" },
+    { value: "", valueState: "not_comparable" },
+    { value: [], valueState: "unchanged_from_initial" }
+  ]);
+
+  assert.equal(summary.nonEmptyFieldCount, 3);
+  assert.deepEqual(summary.valueStateCounts, {
+    unchanged_from_initial: 3,
+    changed_since_initial: 1,
+    placeholder: 1,
+    not_rendered: 1,
+    not_comparable: 1
+  });
 }
 
 function testContractVersionsAndLengthExport() {
   assert.ok(source.includes('schema: "mic-product-edit-context/v1"'));
   assert.ok(source.includes('schema: "mic-category-form-schema/v1"'));
-  assert.ok(source.includes('contractVersion: "1.4"'));
+  assert.ok(source.includes('contractVersion: "1.5"'));
   assert.ok(source.includes('contractVersion: "1.3"'));
   assert.match(source, /lengthMetadata,/);
   assert.match(source, /FIELD_TEXT_ENCODING_REPLACEMENT/);
   assert.match(source, /typeof field\.disabled === "boolean"/);
+  assert.match(source, /valueStateSemantics:/);
+  assert.match(source, /nonEmptyFieldCount:/);
+  assert.match(source, /valueStateCounts/);
+  assert.doesNotMatch(source, /populatedFieldCount:/);
 }
 
 function run() {
@@ -289,6 +382,8 @@ function run() {
   testLengthMetadataCoverage();
   testRepeatedControlIdentity();
   testCategorySchemaPreservesDisabledState();
+  testControlValueState();
+  testContextSummaryDistinguishesNonEmptyFromInitialState();
   testContractVersionsAndLengthExport();
   console.log("MIC_CONTEXT_QUALITY_TEST=PASS");
 }
