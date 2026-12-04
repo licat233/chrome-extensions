@@ -44,6 +44,7 @@
 | `规格2名称` / `规格2值` | 规格管理 | 第二规格组 |
 | `运费模板` | 运费信息 | `select[name="logTemplateId"]` |
 | `FOB价格模式` | FOB价格设置 | `input[name='fobPriceType']` radio-group；不得映射为自定义属性 |
+| `最小起订量设置` | FOB价格设置 | `input[name="pricingStrategy"]` radio-group；选项为“单规格最小起订量”或“混批最小起订量” |
 | `规格最小起订量` / `规格商品编码` / `规格库存` / `规格单价` | FOB价格设置 | 按规格价格销售/一口价销售；有规格组合时批量填入每一行 SKU |
 | `价格区间N起订量` / `价格区间N单价` / `库存` | FOB价格设置 | 按采购数量-阶梯价销售 |
 | `区间价最小起订量` / `区间价最低价` / `区间价最高价` / `区间价库存` | FOB价格设置 | 区间价销售 |
@@ -97,3 +98,12 @@
 - 如果页面出现同名字段，优先通过 `data-anchor`、模块根节点、模式区域来缩小范围。
 - 如果字段属于标准属性，不要同时输出同义自定义属性。
 - FOB 价格区有 3 套互斥 DOM：`.J-sku-price`、`.J-ladder-price`、`.J-reference-price`。填价格前必须先激活对应模式，并同步隐藏的 `prodSku` 数据。
+
+
+### FOB 规格价格控件状态（v0.3.11）
+
+- 产品 Context 会单独导出“最小起订量设置” radio-group 的 options、当前 value、active、disabled 和 DOM 定位信息。
+- `active` 表示控件当前可见且未禁用；`disabled` 反映浏览器原生控件禁用状态。
+- MOQ、SKU 单价、库存等输入框保留页面原始 value，并额外导出 active/disabled；特别是禁用输入框中的库存 `0` 不得解释为已确认的实际库存。
+
+[executed on device: armor-nas (5f965572-7d26-4c06-82e1-be3d22583b96)]
