@@ -17,7 +17,7 @@ function extractWithCandidates(centerWords) {
     querySelectorAll: () => []
   };
   const extract = new Function(
-    "findSectionRoot", "addControlField", "getCenterWordControls", "centerWordText", "cleanText",
+    "findSectionRoot", "addControlField", "getCenterWordControls", "centerWordText", "cleanText", "readProductGroupState",
     `${functionSource("  function extractBasicInformation(", "\n  function extractHighlights(")}
 return extractBasicInformation;`
   )(
@@ -27,7 +27,8 @@ return extractBasicInformation;`
     },
     () => centerWords,
     control => control.word,
-    value => String(value || "").trim()
+    value => String(value || "").trim(),
+    () => null
   );
   const section = { name: "基本信息", fields: [] };
   extract(section, (target, field) => target.fields.push(field));

@@ -160,6 +160,10 @@
         ...(typeof field.otherInputSupported === "boolean" ? { otherInputSupported: field.otherInputSupported } : {}),
         ...(field.otherInputLocator ? { otherInputLocator: field.otherInputLocator } : {}),
         ...(field.domLocator ? { domLocator: field.domLocator } : {}),
+        ...(field.domScope ? { domScope: field.domScope } : {}),
+        ...(Number.isInteger(field.domIndex) && field.domIndex >= 0 ? { domIndex: field.domIndex } : {}),
+        ...(field.nameLocator ? { nameLocator: field.nameLocator } : {}),
+        ...(field.valueLocator ? { valueLocator: field.valueLocator } : {}),
         ...(typeof field.active === "boolean" ? { active: field.active } : {}),
         ...(Number.isFinite(field.maxLength) && field.maxLength > 0 ? { maxLength: field.maxLength } : {}),
         ...(Number.isFinite(field.nameMaxLength) && field.nameMaxLength > 0 ? { nameMaxLength: field.nameMaxLength } : {}),
@@ -199,6 +203,18 @@
     const fields = extractedSections.flatMap((section) => section.fields);
     const customFields = fields.filter((field) => field.fieldOrigin === "user_added_custom_attribute");
     const populatedFields = fields.filter((field) => hasExtractedValue(field.value));
+    const warnings = fields.flatMap((field) => {
+      if (field.fieldOrigin !== "user_added_custom_attribute") return [];
+      const collision = getBuiltinFieldCollision(field.fieldName);
+      return collision ? [{
+        code: "CUSTOM_ATTRIBUTE_NAME_COLLIDES_WITH_BUILTIN",
+        section: "产品属性",
+        fieldName: field.fieldName,
+        conflictingSection: collision.section,
+        conflictingFieldName: collision.fieldName,
+        message: "自定义属性名称与 MIC 内置字段“" + collision.fieldName + "”重名；插件不会将该内置字段值写入此自定义属性。"
+      }] : [];
+    });
     const category = cleanText(
       document.querySelector(".selected-catlog .J-selected-cat-text, .selected-catlog .J-selected-cat-text span")?.textContent ||
       document.querySelector("[data-anchor='cateCode'] .J-selector-text")?.textContent || ""
@@ -221,8 +237,10 @@
         fieldCount: fields.length,
         defaultFieldCount: fields.length - customFields.length,
         customFieldCount: customFields.length,
-        populatedFieldCount: populatedFields.length
+        populatedFieldCount: populatedFields.length,
+        warningCount: warnings.length
       },
+      ...(warnings.length ? { warnings } : {}),
       capabilities: extractPageCapabilities(),
       sections: extractedSections
     };
@@ -403,14 +421,12 @@
       });
     });
 
-    const groupRoot = root.querySelector("[data-anchor='groupId']");
-    if (groupRoot) {
-      const groupLabel = groupRoot.querySelector(".J-selector-text, .choice-selt-inner")?.cloneNode(true);
-      groupLabel?.querySelectorAll("i").forEach((icon) => icon.replaceWith(" > "));
+    const productGroup = readProductGroupState();
+    if (productGroup) {
       addField(section, {
         fieldName: "产品分组",
         controlType: "selector",
-        value: cleanText(groupLabel?.textContent || "")
+        value: productGroup.label
       });
     }
     addControlField(section, addField, "产品型号", root.querySelector("input[name='prodModel']"));
@@ -427,7 +443,7 @@
     const root = findSectionRoot("customProperties");
     if (!root) return;
 
-    [...root.querySelectorAll(".J-stand-prop")].forEach((block) => {
+    [...root.querySelectorAll(".J-stand-prop")].forEach((block, blockIndex) => {
       const label = cleanFieldLabel(block.querySelector(".form-label")?.textContent || "") || block.getAttribute("cz-name") || "标准属性";
       const boxes = [...block.querySelectorAll("input[type='checkbox'][name='propertyValue']")];
       const select = block.querySelector("select[name='propertyValue']");
@@ -451,7 +467,7 @@
         value = boxes.filter((item) => item.checked).map((item) => {
           if (!isOtherChoiceControl(item)) return choiceText(item);
           const customValue = String(other?.value || "").trim();
-          return customValue ? `Other: ${customValue}` : "Other";
+          return customValue ? "Other: " + customValue : "Other";
         });
       } else if (select) {
         controlType = "select";
@@ -462,7 +478,7 @@
             .some((optionLabel) => ["other", "others", "其他"].includes(normalize(optionLabel)));
         const customValue = String(other?.value || "").trim();
         value = selectedIsOther
-          ? (customValue ? `Other: ${customValue}` : "Other")
+          ? (customValue ? "Other: " + customValue : "Other")
           : selectedOptionText(select);
       }
 
@@ -477,12 +493,12 @@
         options,
         otherInputSupported,
         ...(otherInputSupported ? {
-          otherInputLocator: other
-            ? getDomLocator(other)
-            : "input.J-prop-other, input[name='industryPropOtherValue']"
+          otherInputLocator: other ? getDomLocator(other) : "input.J-prop-other, input[name='industryPropOtherValue']"
         } : {}),
         ...(Number.isFinite(otherMaxLength) && otherMaxLength > 0 ? { otherInputMaxLength: otherMaxLength } : {}),
-        domLocator: getDomLocator(select || boxes[0])
+        domLocator: getDomLocator(select || boxes[0]),
+        domScope: SECTION_ROOTS.customProperties,
+        domIndex: blockIndex
       });
     });
 
@@ -503,7 +519,8 @@
         controlType: "text",
         value: control.value || "",
         ...(Number(control.getAttribute("maxlength") || 0) > 0 ? { maxLength: Number(control.getAttribute("maxlength")) } : {}),
-        domLocator: getDomLocator(control)
+        domLocator: getDomLocator(control),
+        domScope: SECTION_ROOTS.customProperties
       });
     });
 
@@ -513,16 +530,21 @@
       if (!nameInput || !valueInput) return;
       const valueMaxLength = Number(valueInput.getAttribute("maxlength") || 0);
       const nameMaxLength = Number(nameInput.getAttribute("maxlength") || 0);
+      const rowScope = SECTION_ROOTS.customProperties + " .prop-drag-fields.J-self-wrap";
       addField(section, {
-        fieldName: nameInput.value.trim() || `未命名自定义属性${index + 1}`,
+        fieldName: nameInput.value.trim() || ("未命名自定义属性" + (index + 1)),
         fieldOrigin: "user_added_custom_attribute",
         fieldType: "自定义属性（手动添加）",
         controlType: "custom-attribute-pair",
         value: valueInput.value || "",
-        bulkFillFieldName: nameInput.value.trim() || `未命名自定义属性${index + 1}`,
+        bulkFillFieldName: nameInput.value.trim() || ("未命名自定义属性" + (index + 1)),
         ...(Number.isFinite(valueMaxLength) && valueMaxLength > 0 ? { maxLength: valueMaxLength } : {}),
         ...(Number.isFinite(nameMaxLength) && nameMaxLength > 0 ? { nameMaxLength } : {}),
-        domLocator: `${getDomLocator(nameInput)} + ${getDomLocator(valueInput)}`
+        domLocator: getDomLocator(nameInput) + " + " + getDomLocator(valueInput),
+        domScope: rowScope,
+        domIndex: index,
+        nameLocator: getDomLocator(nameInput),
+        valueLocator: getDomLocator(valueInput)
       });
     });
   }
@@ -745,12 +767,14 @@
   function getDomLocator(control) {
     if (!control) return "";
     const tag = control.tagName?.toLowerCase() || "input";
-    const name = control.getAttribute("name");
-    if (name) return `${tag}[name='${cssEscape(name)}']`;
     const id = control.id;
-    if (id) return `#${cssEscape(id)}`;
+    if (id) return "#" + cssEscape(id);
+    const dataId = control.getAttribute("data-id");
+    if (dataId) return tag + "[data-id='" + cssEscape(dataId) + "']";
+    const name = control.getAttribute("name");
+    if (name) return tag + "[name='" + cssEscape(name) + "']";
     const className = [...control.classList || []].find(Boolean);
-    return className ? `${tag}.${cssEscape(className)}` : tag;
+    return className ? tag + "." + cssEscape(className) : tag;
   }
 
   function cssEscape(value) {
@@ -794,10 +818,12 @@
       activeFillDiagnostics = null;
     }
 
-    const directlyFilledKeys = new Set(direct.filled.map((item) => item.key));
-    const attempted = [...direct.filled];
+    const attempted = direct.filled.map((item) => ({
+      ...item,
+      fieldIdentity: resolveFilledFieldIdentity(item, entries)
+    }));
     const unmatchedCandidates = entries.filter((entry) =>
-      !wasDirectlyFilled(entry.key, directlyFilledKeys) && !shouldIgnoreUnboundEntry(entry.key)
+      !wasDirectlyFilled(entry, attempted) && !shouldIgnoreUnboundEntry(entry.key)
     );
 
     if (!shouldApply) {
@@ -825,7 +851,7 @@
             expected: item.value,
             actual: "",
             target: item.target,
-            reason: `无法读取填充后的表单：${error.message}`
+            reason: "无法读取填充后的表单：" + error.message
           }))
       };
     }
@@ -874,25 +900,23 @@
 
   function validateFilledEntries(filled) {
     const context = extractProductEditContext();
-    const fields = (context.sections || []).flatMap((section) => section.fields || []);
+    const fields = (context.sections || []).flatMap((section) =>
+      (section.fields || []).map((field) => ({ ...field, section: section.name }))
+    );
     const passed = [];
     const failed = [];
-    const skipped = [];
 
     for (const item of filled) {
-      if (Number(item.score) === 0) {
-        skipped.push(item);
-        continue;
-      }
+      if (Number(item.score) === 0) continue;
 
-      const actualField = findContextFieldForKey(fields, item.key);
+      const actualField = findContextFieldForKey(fields, item.key, item.fieldIdentity || {});
       if (!actualField) {
         failed.push({
           key: item.key,
           expected: item.value,
           actual: "",
           target: item.target,
-          reason: "填充后无法从 MIC 页面回读到对应字段"
+          reason: "填充后无法唯一定位到对应板块和字段；可能存在同名字段冲突"
         });
         continue;
       }
@@ -910,25 +934,40 @@
       }
     }
 
-    return { passed, failed, skipped };
+    return { passed, failed };
   }
 
-  function findContextFieldForKey(fields, key) {
+  function findContextFieldForKey(fields, key, identity = {}) {
     const aliases = [String(key || "")];
     if (key === "规格名称") aliases.push("规格1名称");
-    const specValue = String(key || "").match(/^规格值(\\d+)$/);
-    if (specValue) aliases.push(`规格1值${specValue[1]}`);
+    const specValue = String(key || "").match(/^规格值(\d+)$/);
+    if (specValue) aliases.push("规格1值" + specValue[1]);
     if (key === "发货期数量") aliases.push("发货期数量1");
     if (key === "发货期时间") aliases.push("发货期时间1");
 
+    const matchesIdentity = (field) => {
+      if (identity.section && normalizeBulkSection(field.section) !== normalizeBulkSection(identity.section)) return false;
+      if (identity.fieldOrigin && field.fieldOrigin !== identity.fieldOrigin) return false;
+      if (identity.controlType && field.controlType !== identity.controlType) return false;
+      return true;
+    };
+    const uniqueMatch = (candidates) => {
+      const matches = candidates.filter(matchesIdentity);
+      return matches.length === 1 ? matches[0] : null;
+    };
+
     for (const alias of aliases) {
-      const match = fields.find((field) => normalize(field.fieldName) === normalize(alias));
+      const candidates = fields.filter((field) => normalize(field.fieldName) === normalize(alias));
+      const match = uniqueMatch(candidates);
       if (match) return match;
+      if (candidates.filter(matchesIdentity).length > 1) return null;
     }
 
     for (const alias of aliases) {
-      const match = fields.find((field) => normalize(field.bulkFillFieldName || "") === normalize(alias));
+      const candidates = fields.filter((field) => normalize(field.bulkFillFieldName || "") === normalize(alias));
+      const match = uniqueMatch(candidates);
       if (match) return match;
+      if (candidates.filter(matchesIdentity).length > 1) return null;
     }
     return null;
   }
@@ -959,14 +998,19 @@
     activeFillDiagnostics.push({ key: key || "未知字段", code, message, ...details });
   }
 
-  function wasDirectlyFilled(key, filledKeys) {
-    if (filledKeys.has(key)) return true;
-    const normalizedKey = normalize(key).replace(/\d+$/, "");
-    for (const filledKey of filledKeys) {
-      const normalizedFilled = normalize(filledKey).replace(/\d+$/, "");
-      if (normalizedKey && normalizedKey === normalizedFilled) return true;
-    }
-    return false;
+  function wasDirectlyFilled(entry, filledItems) {
+    const normalizedKey = normalize(entry?.key).replace(/\d+$/, "");
+    const entrySection = normalizeBulkSection(entry?.section || "");
+    if (!normalizedKey) return false;
+
+    return filledItems.some((item) => {
+      const filledKey = normalize(item.key).replace(/\d+$/, "");
+      if (filledKey !== normalizedKey) return false;
+      const filledSection = normalizeBulkSection(item.fieldIdentity?.section || item.section || "");
+      if (entrySection && filledSection && entrySection !== filledSection) return false;
+      if (entrySection && !filledSection) return false;
+      return true;
+    });
   }
 
   function shouldIgnoreUnboundEntry(key) {
@@ -977,20 +1021,26 @@
   async function fillKnownMadeInChinaFields(entries, shouldApply) {
     const filled = [];
     const get = makeEntryGetter(entries);
+    const getProductAttributes = makeEntryGetter(entries, "产品属性");
+    const getFobPricing = makeEntryGetter(entries, "FOB价格设置");
     const exactGet = makeExactEntryGetter(entries);
-    const fobPriceMode = determineFobPriceMode(get, getCurrentFobPriceMode());
+    const fobPriceMode = determineFobPriceMode(getFobPricing, getCurrentFobPriceMode());
     const pageIdentity = readPageIdentity();
 
     fillProductNameBeforeCenterWord(get, shouldApply, filled);
     await fillCenterWord(get, shouldApply, filled);
+    if (shouldApply && !verifyProductGroupPreserved(pageIdentity, "标题与中心词处理后")) {
+      restorePageIdentity(pageIdentity);
+      return { filled, skippedHighlights: 0 };
+    }
     fillSimpleBoundFields(get, shouldApply, filled, new Set(["产品名称"]));
     await fillKeywords(entries, shouldApply, filled);
     const skippedHighlights = await fillHighlights(get, shouldApply, filled);
-    await fillKnownProperties(get, shouldApply, filled);
+    await fillKnownProperties(getProductAttributes, shouldApply, filled);
     await fillDynamicStandardProperties(entries, shouldApply, filled);
-    await fillCustomProperties(entries, get, shouldApply, filled);
+    await fillCustomProperties(entries, getProductAttributes, shouldApply, filled);
     await fillSpecManagement(entries, shouldApply, filled);
-    await fillFobPrices(get, shouldApply, filled, fobPriceMode);
+    await fillFobPrices(getFobPricing, shouldApply, filled, fobPriceMode);
     fillUnit(get, shouldApply, filled);
     fillPaymentMethods(get, shouldApply, filled);
     fillSampleMode(get, shouldApply, filled);
@@ -1004,9 +1054,63 @@
       restorePageIdentity(pageIdentity);
       await sleep(120);
       restorePageIdentity(pageIdentity);
+      verifyProductGroupPreserved(pageIdentity, "全部字段填充后");
     }
 
     return { filled, skippedHighlights };
+  }
+
+  function readProductGroupState() {
+    const root = findSectionRoot("basicInfo") || document;
+    const groupRoot = root.querySelector("[data-anchor='groupId']");
+    if (!groupRoot) return null;
+
+    const groupLabel = groupRoot.querySelector(".J-selector-text, .choice-selt-inner")?.cloneNode(true);
+    groupLabel?.querySelectorAll("i").forEach((icon) => icon.replaceWith(" > "));
+    const idInput = groupRoot.querySelector("input[name='groupId'], input[id='groupId']")
+      || root.querySelector("input[name='groupId'], input[id='groupId']");
+
+    return {
+      label: cleanText(groupLabel?.textContent || ""),
+      id: String(idInput?.value || "")
+    };
+  }
+
+  function normalizeProductGroupLabel(value) {
+    const normalized = normalize(value);
+    return ["", normalize("请选择"), normalize("please select")].includes(normalized) ? "" : normalized;
+  }
+
+  function sameProductGroupState(expected, actual) {
+    if (!expected) return true;
+    if (!actual) return false;
+    return normalizeProductGroupLabel(expected.label) === normalizeProductGroupLabel(actual.label)
+      && (!expected.id || String(expected.id) === String(actual.id || ""));
+  }
+
+  function verifyProductGroupPreserved(identity, stage) {
+    const expected = identity?.productGroup;
+    if (!expected) return true;
+
+    const actual = readProductGroupState();
+    if (sameProductGroupState(expected, actual)) return true;
+
+    const alreadyReported = activeFillDiagnostics?.some((issue) => issue.code === "PRODUCT_GROUP_CHANGED");
+    if (!alreadyReported) {
+      recordFillIssue(
+        "产品分组",
+        "PRODUCT_GROUP_CHANGED",
+        "填充过程中原有产品分组发生变化。产品分组不属于 Bulk Fill 字段；插件不会猜测并自动重选，请在 MIC 页面恢复原分组后重新提取 Context。",
+        {
+          expected: expected.label || "请选择",
+          actual: actual?.label || "无法读取",
+          expectedId: expected.id || "",
+          actualId: actual?.id || "",
+          stage
+        }
+      );
+    }
+    return false;
   }
 
   function readPageIdentity() {
@@ -1019,7 +1123,7 @@
       prodId = "";
     }
 
-    return { form, draftId, prodId };
+    return { form, draftId, prodId, productGroup: readProductGroupState() };
   }
 
   function restorePageIdentity(identity) {
@@ -1127,7 +1231,9 @@
   }
 
   function clickOutsideControl(control) {
-    const fallback = document.querySelector(".J-center-words, .form-item:not([data-anchor='prodName']), .J-bd-title") || document.body || document.documentElement;
+    // Never synthesize a click on an arbitrary form item: it may be a selector
+    // such as 产品分组. The page body is a neutral blur target.
+    const fallback = document.body || document.documentElement;
     if (!fallback || fallback === control) return;
     dispatchMouseIntent(fallback);
   }
@@ -1320,21 +1426,112 @@
     return root.querySelector(binding.selector);
   }
 
-  function makeEntryGetter(entries) {
-    const byKey = new Map();
-    for (const entry of entries) {
-      byKey.set(normalize(entry.key), entry.value);
+  function normalizeBulkSection(section) {
+    const value = normalize(section);
+    const aliases = new Map([
+      ["产品属性", "productattributes"],
+      ["标准属性", "productattributes"],
+      ["自定义属性", "productattributes"],
+      ["attributes", "productattributes"],
+      ["customattributes", "productattributes"],
+      ["fob价格设置", "fobpricesettings"],
+      ["价格设置", "fobpricesettings"],
+      ["fobpricesetting", "fobpricesettings"],
+      ["fobpricesettings", "fobpricesettings"],
+      ["pricing", "fobpricesettings"],
+      ["基本信息", "basicinformation"],
+      ["产品信息", "basicinformation"],
+      ["basicinformation", "basicinformation"]
+    ]);
+    return aliases.get(value) || value;
+  }
+
+  function getBuiltinFieldCollision(fieldName) {
+    const value = normalize(fieldName);
+    const fobModeNames = new Set([
+      "fob价格模式", "fob价格类型", "fobpricemode", "fobpricingmode",
+      "价格模式", "价格类型", "定价方式", "pricingmode", "pricetype"
+    ]);
+    return fobModeNames.has(value)
+      ? { fieldName: "FOB价格模式", section: "FOB价格设置" }
+      : null;
+  }
+
+  function getFobPriceModeLabel(mode) {
+    return ({
+      "0": "一口价/按规格价格销售",
+      "1": "阶梯价销售",
+      "2": "区间价销售"
+    })[String(mode)] || "";
+  }
+
+  function resolveFilledFieldIdentity(item, entries) {
+    const target = String(item.target || "").toLowerCase();
+    const key = normalize(item.key);
+
+    if (target.includes("customprop")) {
+      return { section: "产品属性", fieldOrigin: "user_added_custom_attribute", controlType: "custom-attribute-pair" };
     }
+    if (key === normalize("FOB价格模式") || target.includes("fobpricetype")) {
+      return { section: "FOB价格设置", fieldOrigin: "mic_builtin", controlType: "radio-group" };
+    }
+    if (target.includes("j-stand-prop")) {
+      return { section: "产品属性", fieldOrigin: "mic_standard_property" };
+    }
+    if (/prodpacking|prodstandard|prodtrademark|prodorigin/.test(target)) {
+      return { section: "产品属性", fieldOrigin: "mic_builtin_property" };
+    }
+    if (/sku|ladder|reference/.test(target)) {
+      return { section: "FOB价格设置" };
+    }
+
+    const aliases = new Set(getAliases(item.key).map(normalize));
+    const matches = (entries || []).filter((entry) => aliases.has(normalize(entry.key)));
+    const sections = [...new Set(matches.map((entry) => normalizeBulkSection(entry.section)).filter(Boolean))];
+    if (sections.length === 1) return { section: matches[0].section };
+    return {};
+  }
+
+  function getCustomPropertyEntries(entries) {
+    return (entries || []).filter((entry) =>
+      normalizeBulkSection(entry.section) === "productattributes" &&
+      shouldUseCustomProperty(entry.key)
+    );
+  }
+
+  function makeEntryGetter(entries, sectionName = "") {
+    const expectedSection = sectionName ? normalizeBulkSection(sectionName) : "";
+    const scopedEntries = (entries || []).filter((entry) =>
+      !expectedSection || normalizeBulkSection(entry.section) === expectedSection
+    );
+    const byKey = new Map();
+
+    for (const entry of scopedEntries) {
+      const key = normalize(entry.key);
+      if (!key) continue;
+      const values = byKey.get(key) || [];
+      values.push(entry.value);
+      byKey.set(key, values);
+    }
+
+    const resolve = (key) => {
+      const normalizedKey = normalize(key);
+      const exact = byKey.get(normalizedKey);
+      if (exact?.length === 1) return exact[0];
+      if (exact?.length > 1) return "";
+
+      const aliases = getAliases(key).map(normalize);
+      const matches = [];
+      for (const [entryKey, values] of byKey.entries()) {
+        if (aliases.includes(entryKey)) matches.push(...values);
+      }
+      return matches.length === 1 ? matches[0] : "";
+    };
 
     return (...keys) => {
       for (const key of keys) {
-        const exact = byKey.get(normalize(key));
-        if (exact) return exact;
-
-        const aliases = getAliases(key).map(normalize);
-        for (const [entryKey, value] of byKey.entries()) {
-          if (aliases.some((alias) => entryKey === alias)) return value;
-        }
+        const value = resolve(key);
+        if (value) return value;
       }
       return "";
     };
@@ -1586,7 +1783,7 @@
   }
 
   async function fillDynamicStandardProperties(entries, shouldApply, filled) {
-    const exact = new Map(entries.map((entry) => [normalize(entry.key), entry.value]));
+    const get = makeEntryGetter(entries, "产品属性");
     const alreadyFilled = new Set(filled.map((item) => normalize(item.key)));
 
     const root = findSectionRoot("customProperties");
@@ -1595,7 +1792,7 @@
     for (const block of blocks) {
       const label = cleanFieldLabel(block.querySelector(".form-label")?.textContent || "");
       const english = block.getAttribute("cz-name") || "";
-      const value = exact.get(normalize(label)) || exact.get(normalize(english));
+      const value = get(label, english);
       if (!value || alreadyFilled.has(normalize(label)) || alreadyFilled.has(normalize(english))) continue;
 
       if (block.getAttribute("cz-type") === "checkbox") {
@@ -1605,7 +1802,7 @@
         if (!select || !(await fillSelectOrOther(select, value, block, shouldApply, label || english))) continue;
       }
 
-      filled.push({ key: label || english, value, target: `.J-stand-prop ${english || label}`, score: 115 });
+      filled.push({ key: label || english, value, target: ".J-stand-prop " + (english || label), score: 115 });
     }
   }
 
@@ -1873,7 +2070,9 @@
       "适用门店", "安装方式", "内容支持", "显示颜色", "分辨率", "屏幕尺寸", "显示技术", "运输包装",
       "规格名称", "规格管理名称", "规格值", "规格管理值", "规格最小起订量", "规格商品编码", "规格库存", "规格单价", "库存",
       "认证", "Certification", "功率", "Power", "发光颜色", "Emitting Color", "电压", "Voltage", "防护等级", "IP Rating",
-      "规格", "商标", "原产地", "价格区间1起订量", "价格区间1单价", "价格区间1库存", "价格区间2起订量",
+      "规格", "商标", "原产地", "FOB价格模式", "FOB价格类型", "价格模式", "价格类型", "定价方式",
+      "FOB Price Mode", "FOB Pricing Mode", "Pricing Mode", "Price Type",
+      "价格区间1起订量", "价格区间1单价", "价格区间1库存", "价格区间2起订量",
       "价格区间2单价", "价格区间2库存", "价格区间3起订量", "价格区间3单价", "价格区间3库存",
       "价格区间4起订量", "价格区间4单价", "价格区间4库存", "价格区间5起订量", "价格区间5单价", "价格区间5库存",
       "区间价最小起订量", "区间价最低价", "区间价最高价", "区间价库存",
@@ -1892,13 +2091,17 @@
       const valueInput = row.querySelector("input[name='customPropValue']");
       if (nameInput && valueInput) customMap.set(normalize(nameInput.value), valueInput);
     }
+
     const customNameInputs = [...customRoot.querySelectorAll("input[name='customPropName']")];
     for (const entry of customNameInputs) {
-      const value = get(entry.value);
+      const name = String(entry.value || "").trim();
+      const normalizedName = normalize(name);
+      if (!name || reserved.has(normalizedName) || !shouldUseCustomProperty(name)) continue;
+      const value = get(name);
       const rowValue = entry.closest(".J-selfprop")?.querySelector("input[name='customPropValue']");
       if (!value || !rowValue) continue;
-      if (shouldApply && !applyValue(rowValue, value, entry.value)) continue;
-      filled.push({ key: entry.value, value, target: `customProp ${entry.value}`, score: 120 });
+      if (shouldApply && !applyValue(rowValue, value, name)) continue;
+      filled.push({ key: name, value, target: "customProp " + name, score: 120 });
     }
 
     const nativeNames = new Set(
@@ -1911,11 +2114,12 @@
     const existingNames = new Set(
       [...customMap.keys()].filter(Boolean).map(canonicalMicAttributeName)
     );
-    const customEntries = entries.filter((entry) => shouldUseCustomProperty(entry.key));
+    const customEntries = getCustomPropertyEntries(entries);
     const usedCustomKeys = new Set(filled.map((item) => normalize(item.key)));
     const MAX_CUSTOM_PROPS = 15;
     const occupiedRows = rows.filter((row) => row.querySelector("input[name='customPropName']")?.value.trim()).length;
     let addedCount = 0;
+
     for (let index = 0; index < customEntries.length; index += 1) {
       const entry = customEntries[index];
       if (usedCustomKeys.has(normalize(entry.key))) continue;
@@ -1931,14 +2135,14 @@
         const valueApplied = applyValue(valueInput, entry.value, entry.key);
         if (!nameApplied || !valueApplied) continue;
       }
-      filled.push({ key: entry.key, value: entry.value, target: `customProp ${entry.key}`, score: 120 });
+      filled.push({ key: entry.key, value: entry.value, target: "customProp " + entry.key, score: 120 });
       usedCustomKeys.add(normalize(entry.key));
       existingNames.add(semanticName);
       addedCount += 1;
     }
 
     for (const [normalizedName, control] of customMap.entries()) {
-      if (reserved.has(normalizedName)) continue;
+      if (reserved.has(normalizedName) || !shouldUseCustomProperty(normalizedName)) continue;
       if (usedCustomKeys.has(normalizedName)) continue;
       const value = get(normalizedName);
       if (!value) continue;
@@ -2307,6 +2511,29 @@
     } else if (mode === "2") {
       await fillReferencePrices(get, shouldApply, filled);
     }
+
+    const root = findSectionRoot("specSku");
+    const modeControl = root?.querySelector("input[name='fobPriceType'][value='" + mode + "']");
+    if (!modeControl) {
+      recordFillIssue("FOB价格模式", "FOB_MODE_CONTROL_MISSING", "FOB 价格模式对应的 MIC 单选控件不存在。", {
+        expected: getFobPriceModeLabel(mode)
+      });
+      return;
+    }
+    const selected = modeControl.checked || getCurrentFobPriceMode() === mode;
+    if (shouldApply && !selected) {
+      recordFillIssue("FOB价格模式", "FOB_MODE_NOT_SELECTED", "FOB 价格模式未能在 MIC 页面选中。", {
+        expected: getFobPriceModeLabel(mode),
+        actual: getCurrentFobPriceMode()
+      });
+      return;
+    }
+    filled.push({
+      key: "FOB价格模式",
+      value: getFobPriceModeLabel(mode),
+      target: "input[name='fobPriceType']",
+      score: 120
+    });
   }
 
   function fillUnit(get, shouldApply, filled) {
@@ -2341,7 +2568,9 @@
       "适用门店", "安装方式", "内容支持", "显示颜色", "分辨率", "屏幕尺寸", "显示技术", "运输包装",
       "规格名称", "规格管理名称", "规格值", "规格管理值", "规格最小起订量", "规格商品编码", "规格库存", "规格单价", "库存",
       "认证", "Certification", "功率", "Power", "发光颜色", "Emitting Color", "电压", "Voltage", "防护等级", "IP Rating",
-      "规格", "商标", "原产地", "价格区间1起订量", "价格区间1单价", "价格区间1库存", "价格区间2起订量",
+      "规格", "商标", "原产地", "FOB价格模式", "FOB价格类型", "价格模式", "价格类型", "定价方式",
+      "FOB Price Mode", "FOB Pricing Mode", "Pricing Mode", "Price Type",
+      "价格区间1起订量", "价格区间1单价", "价格区间1库存", "价格区间2起订量",
       "价格区间2单价", "价格区间2库存", "价格区间3起订量", "价格区间3单价", "价格区间3库存",
       "价格区间4起订量", "价格区间4单价", "价格区间4库存", "价格区间5起订量", "价格区间5单价", "价格区间5库存",
       "区间价最小起订量", "区间价最低价", "区间价最高价", "区间价库存",
@@ -2362,25 +2591,6 @@
     if (/^发货期/i.test(key)) return false;
     return true;
   }
-
-  const SECTION_ROOTS = {
-    basicInfo: ".bd.J-bd:has([data-anchor='prodName'])",
-    productDisplay: ".form-item[data-anchor='picIds'], [data-anchor='picIds']",
-    specManagement: ".bd.J-bd.spec-mng[data-anchor='specsMng']",
-    specSku: ".bd.J-bd[data-anchor='skuFob']",
-    customProperties: ".bd.J-properties-wrap.J-bd[data-anchor='prodAttrs']",
-    ladderPrices: ".bd.J-bd[data-anchor='skuFob']",
-    highlights: "#highlightRoot",
-    faq: "#faqRoot",
-    keywords: ".form-item[data-anchor='prodKeyword']",
-    detail: ".prod-desc[data-anchor='prodDescript'], #detailRoot",
-    unit: ".bd.J-bd[data-anchor='unit']",
-    package: ".bd.J-bd[data-anchor='package']",
-    shipping: ".bd.J-bd[data-anchor='shipping']",
-    sent: ".bd.J-bd[data-anchor='sent']",
-    sample: ".bd.J-bd[data-anchor='sample']",
-    otherInfo: ".bd.J-bd[data-anchor='other'], .bd.J-bd[data-anchor='otherInfo'], .bd.J-bd:has(input[name='prodPaymentType'])"
-  };
 
   function findSectionRoot(name) {
     const selector = SECTION_ROOTS[name];
@@ -2575,15 +2785,21 @@
     return null;
   }
 
+  function propertyBlockMatches(block, chinese, english) {
+    const label = normalize(cleanFieldLabel(block.querySelector(".form-label")?.textContent || ""));
+    const czName = normalize(block.getAttribute("cz-name") || "");
+    return Boolean(
+      (chinese && label === normalize(chinese)) ||
+      (english && czName === normalize(english))
+    );
+  }
+
   function findPropertyBlock(chinese, english) {
     const root = findSectionRoot("customProperties");
     if (!root) return null;
     const blocks = [...root.querySelectorAll(".J-stand-prop")];
-    return blocks.find((block) => {
-      const label = block.querySelector(".form-label")?.textContent || "";
-      const czName = block.getAttribute("cz-name") || "";
-      return normalize(label).includes(normalize(chinese)) || normalize(czName).includes(normalize(english));
-    });
+    const matches = blocks.filter((block) => propertyBlockMatches(block, chinese, english));
+    return matches.length === 1 ? matches[0] : null;
   }
 
   async function fillCheckboxGroupOrOther(block, value, shouldApply = true, key = "") {
