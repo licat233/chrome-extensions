@@ -31,6 +31,7 @@ function makeFill({ onChange = () => {} } = {}) {
     "waitFor",
     "recordFillIssue",
     "normalizeVerificationText",
+    "rememberControlBaseline",
     source.slice(start, end) + "\nreturn fillSelectOrOther;"
   )(
     normalize,
@@ -44,7 +45,8 @@ function makeFill({ onChange = () => {} } = {}) {
     (control, value) => { control.value = value; return true; },
     waitFor,
     () => {},
-    value => String(value || "").replace(/^other\\s*[:：=]\\s*/i, "").replace(/\\s+/g, " ").trim().toLowerCase()
+    value => String(value || "").replace(/^other\\s*[:：=]\\s*/i, "").replace(/\\s+/g, " ").trim().toLowerCase(),
+    () => {}
   );
   return { fill, events };
 }

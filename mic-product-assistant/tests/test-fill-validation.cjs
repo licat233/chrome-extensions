@@ -43,6 +43,7 @@ async function testCheckboxOtherCompanion() {
     "applyValue",
     "recordFillIssue",
     "normalizeVerificationText",
+    "rememberControlBaseline",
     `${helperSource}\nreturn fillCheckboxGroupOrOther;`
   )(
     value => String(value || "").split(/\r?\n|[;；]/).map(item => item.trim()).filter(Boolean),
@@ -53,7 +54,8 @@ async function testCheckboxOtherCompanion() {
     (box, checked) => { box.checked = checked; },
     (control, value) => { control.value = value; return true; },
     () => {},
-    value => String(value || "").replace(/^other\s*[:：=]\s*/i, "").replace(/\s+/g, " ").trim().toLowerCase()
+    value => String(value || "").replace(/^other\s*[:：=]\s*/i, "").replace(/\s+/g, " ").trim().toLowerCase(),
+    () => {}
   );
 
   const ok = await fill(block, "Supermarket; Other: Cold Storage / Freezer Area", true, "适用门店");

@@ -276,59 +276,51 @@ function testCategorySchemaPreservesDisabledState() {
 }
 
 function testControlValueState() {
-  const getControlValueState = new Function(
-    sliceBetween("  function getControlValueState(", "\n  function getControlGroupValueState(") +
-      "\nreturn getControlValueState;"
-  )();
+  const helpers = new Function(
+    "controlInitialSnapshots",
+    sliceBetween("  function readControlSnapshot(", "\n  function getControlGroupValueState(") +
+      sliceBetween("  function getControlGroupValueState(", "\n  function summarizeContextFields(") +
+      "\nreturn { getControlValueState, getControlGroupValueState, rememberControlBaseline };"
+  )(new WeakMap());
+  const { getControlValueState, getControlGroupValueState, rememberControlBaseline } = helpers;
 
-  const getControlGroupValueState = new Function(
-    "getControlValueState",
-    sliceBetween("  function getControlGroupValueState(", "\n  function summarizeContextFields(") +
-      "\nreturn getControlGroupValueState;"
-  )(getControlValueState);
+  const text = { tagName: "INPUT", type: "text", value: "", defaultValue: "" };
+  assert.equal(getControlValueState(text), "unchanged_from_initial");
+  text.value = "25";
+  text.defaultValue = "25";
+  assert.equal(getControlValueState(text), "changed_since_initial", "Fill code changing defaultValue must not overwrite the captured baseline");
+  assert.equal(getControlValueState(text), "changed_since_initial", "Repeated readbacks must retain the first baseline");
 
-  assert.equal(
-    getControlValueState({ tagName: "INPUT", type: "text", value: "0", defaultValue: "0" }),
-    "unchanged_from_initial"
-  );
-  assert.equal(
-    getControlValueState({ tagName: "INPUT", type: "text", value: "25", defaultValue: "0" }),
-    "changed_since_initial"
-  );
-  assert.equal(
-    getControlValueState({ tagName: "INPUT", type: "radio", checked: true, defaultChecked: true }),
-    "unchanged_from_initial"
-  );
-  assert.equal(
-    getControlValueState({ tagName: "INPUT", type: "radio", checked: false, defaultChecked: true }),
-    "changed_since_initial"
-  );
+  const radio = { tagName: "INPUT", type: "radio", checked: false, defaultChecked: false };
+  assert.equal(getControlValueState(radio), "unchanged_from_initial");
+  radio.checked = true;
+  radio.defaultChecked = true;
+  assert.equal(getControlValueState(radio), "changed_since_initial");
 
-  const optionA = { defaultSelected: true, selected: true };
-  const optionB = { defaultSelected: false, selected: false };
+  const optionA = { value: "a", selected: true, defaultSelected: true };
+  const optionB = { value: "b", selected: false, defaultSelected: false };
   const select = { tagName: "SELECT", multiple: false, options: [optionA, optionB] };
   assert.equal(getControlValueState(select), "unchanged_from_initial");
   optionA.selected = false;
+  optionA.defaultSelected = false;
   optionB.selected = true;
+  optionB.defaultSelected = true;
   assert.equal(getControlValueState(select), "changed_since_initial");
 
-  assert.equal(
-    getControlGroupValueState([
-      { tagName: "INPUT", type: "checkbox", checked: false, defaultChecked: false },
-      { tagName: "INPUT", type: "checkbox", checked: true, defaultChecked: true }
-    ]),
-    "unchanged_from_initial"
-  );
-  assert.equal(
-    getControlGroupValueState([
-      { tagName: "INPUT", type: "checkbox", checked: true, defaultChecked: false },
-      { tagName: "INPUT", type: "checkbox", checked: false, defaultChecked: false }
-    ]),
-    "changed_since_initial"
-  );
+  const first = { tagName: "INPUT", type: "checkbox", checked: false, defaultChecked: false };
+  const second = { tagName: "INPUT", type: "checkbox", checked: true, defaultChecked: true };
+  assert.equal(getControlGroupValueState([first, second]), "unchanged_from_initial");
+  first.checked = true;
+  first.defaultChecked = true;
+  assert.equal(getControlGroupValueState([first, second]), "changed_since_initial");
   assert.equal(getControlGroupValueState([]), "not_comparable");
-}
 
+  const dynamic = { tagName: "INPUT", type: "text", value: "", defaultValue: "" };
+  rememberControlBaseline(dynamic);
+  dynamic.value = "created-after-first-extract";
+  dynamic.defaultValue = dynamic.value;
+  assert.equal(getControlValueState(dynamic), "changed_since_initial");
+}
 function testContextSummaryDistinguishesNonEmptyFromInitialState() {
   const hasExtractedValue = new Function(
     sliceBetween("  function hasExtractedValue(", "\n  function getControlValueState(") +
@@ -363,7 +355,7 @@ function testContextSummaryDistinguishesNonEmptyFromInitialState() {
 function testContractVersionsAndLengthExport() {
   assert.ok(source.includes('schema: "mic-product-edit-context/v1"'));
   assert.ok(source.includes('schema: "mic-category-form-schema/v1"'));
-  assert.ok(source.includes('contractVersion: "1.5"'));
+  assert.ok(source.includes('contractVersion: "1.6"'));
   assert.ok(source.includes('contractVersion: "1.3"'));
   assert.match(source, /lengthMetadata,/);
   assert.match(source, /FIELD_TEXT_ENCODING_REPLACEMENT/);
