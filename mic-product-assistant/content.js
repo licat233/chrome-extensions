@@ -421,14 +421,12 @@
       });
     });
 
-    const groupRoot = root.querySelector("[data-anchor='groupId']");
-    if (groupRoot) {
-      const groupLabel = groupRoot.querySelector(".J-selector-text, .choice-selt-inner")?.cloneNode(true);
-      groupLabel?.querySelectorAll("i").forEach((icon) => icon.replaceWith(" > "));
+    const productGroup = readProductGroupState();
+    if (productGroup) {
       addField(section, {
         fieldName: "产品分组",
         controlType: "selector",
-        value: cleanText(groupLabel?.textContent || "")
+        value: productGroup.label
       });
     }
     addControlField(section, addField, "产品型号", root.querySelector("input[name='prodModel']"));
@@ -1031,6 +1029,10 @@
 
     fillProductNameBeforeCenterWord(get, shouldApply, filled);
     await fillCenterWord(get, shouldApply, filled);
+    if (shouldApply && !verifyProductGroupPreserved(pageIdentity, "标题与中心词处理后")) {
+      restorePageIdentity(pageIdentity);
+      return { filled, skippedHighlights: 0 };
+    }
     fillSimpleBoundFields(get, shouldApply, filled, new Set(["产品名称"]));
     await fillKeywords(entries, shouldApply, filled);
     const skippedHighlights = await fillHighlights(get, shouldApply, filled);
@@ -1052,9 +1054,63 @@
       restorePageIdentity(pageIdentity);
       await sleep(120);
       restorePageIdentity(pageIdentity);
+      verifyProductGroupPreserved(pageIdentity, "全部字段填充后");
     }
 
     return { filled, skippedHighlights };
+  }
+
+  function readProductGroupState() {
+    const root = findSectionRoot("basicInfo") || document;
+    const groupRoot = root.querySelector("[data-anchor='groupId']");
+    if (!groupRoot) return null;
+
+    const groupLabel = groupRoot.querySelector(".J-selector-text, .choice-selt-inner")?.cloneNode(true);
+    groupLabel?.querySelectorAll("i").forEach((icon) => icon.replaceWith(" > "));
+    const idInput = groupRoot.querySelector("input[name='groupId'], input[id='groupId']")
+      || root.querySelector("input[name='groupId'], input[id='groupId']");
+
+    return {
+      label: cleanText(groupLabel?.textContent || ""),
+      id: String(idInput?.value || "")
+    };
+  }
+
+  function normalizeProductGroupLabel(value) {
+    const normalized = normalize(value);
+    return ["", normalize("请选择"), normalize("please select")].includes(normalized) ? "" : normalized;
+  }
+
+  function sameProductGroupState(expected, actual) {
+    if (!expected) return true;
+    if (!actual) return false;
+    return normalizeProductGroupLabel(expected.label) === normalizeProductGroupLabel(actual.label)
+      && String(expected.id || "") === String(actual.id || "");
+  }
+
+  function verifyProductGroupPreserved(identity, stage) {
+    const expected = identity?.productGroup;
+    if (!expected) return true;
+
+    const actual = readProductGroupState();
+    if (sameProductGroupState(expected, actual)) return true;
+
+    const alreadyReported = activeFillDiagnostics?.some((issue) => issue.code === "PRODUCT_GROUP_CHANGED");
+    if (!alreadyReported) {
+      recordFillIssue(
+        "产品分组",
+        "PRODUCT_GROUP_CHANGED",
+        "填充过程中原有产品分组发生变化。产品分组不属于 Bulk Fill 字段；插件不会猜测并自动重选，请在 MIC 页面恢复原分组后重新提取 Context。",
+        {
+          expected: expected.label || "请选择",
+          actual: actual?.label || "无法读取",
+          expectedId: expected.id || "",
+          actualId: actual?.id || "",
+          stage
+        }
+      );
+    }
+    return false;
   }
 
   function readPageIdentity() {
@@ -1067,7 +1123,7 @@
       prodId = "";
     }
 
-    return { form, draftId, prodId };
+    return { form, draftId, prodId, productGroup: readProductGroupState() };
   }
 
   function restorePageIdentity(identity) {
@@ -1175,7 +1231,9 @@
   }
 
   function clickOutsideControl(control) {
-    const fallback = document.querySelector(".J-center-words, .form-item:not([data-anchor='prodName']), .J-bd-title") || document.body || document.documentElement;
+    // Never synthesize a click on an arbitrary form item: it may be a selector
+    // such as 产品分组. The page body is a neutral blur target.
+    const fallback = document.body || document.documentElement;
     if (!fallback || fallback === control) return;
     dispatchMouseIntent(fallback);
   }
