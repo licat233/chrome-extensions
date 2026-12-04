@@ -195,8 +195,8 @@ function testCategorySchemaPreservesDisabledState() {
     "extractPageCapabilities",
     sliceBetween(
       "  function extractCategoryFormSchema(",
-      "\\n  function extractPageCapabilities("
-    ) + "\\nreturn extractCategoryFormSchema;"
+      "\n  function extractPageCapabilities("
+    ) + "\nreturn extractCategoryFormSchema;"
   )(
     () => ({
       extractedAt: "2026-12-04T06:48:25.414Z",
@@ -275,7 +275,7 @@ function testContractVersionsAndLengthExport() {
   assert.ok(source.includes('schema: "mic-product-edit-context/v1"'));
   assert.ok(source.includes('schema: "mic-category-form-schema/v1"'));
   assert.ok(source.includes('contractVersion: "1.4"'));
-  assert.ok(source.includes('contractVersion: "1.2"'));
+  assert.ok(source.includes('contractVersion: "1.3"'));
   assert.match(source, /lengthMetadata,/);
   assert.match(source, /FIELD_TEXT_ENCODING_REPLACEMENT/);
   assert.match(source, /typeof field\.disabled === "boolean"/);
