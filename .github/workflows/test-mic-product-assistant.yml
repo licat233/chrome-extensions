@@ -43,6 +43,10 @@ jobs:
         working-directory: mic-product-assistant
         run: node tests/test-section-aware-field-mapping.cjs
 
+      - name: Product group preservation regression
+        working-directory: mic-product-assistant
+        run: node tests/test-product-group-preservation.cjs
+
       - name: Deferred center word extraction and fill regression
         working-directory: mic-product-assistant
         run: node tests/test-center-word-deferred.cjs
