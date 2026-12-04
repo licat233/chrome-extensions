@@ -481,7 +481,7 @@
     [...root.querySelectorAll("textarea.highlight-text, textarea[placeholder='请输入产品亮点']")]
       .forEach((control, index) => addControlField(section, addField, `产品亮点${index + 1}`, control, {
         domScope: SECTION_ROOTS.highlights,
-        domIndex: index
+        domIndex: getScopedDomIndex(SECTION_ROOTS.highlights, control)
       }));
   }
 
@@ -721,9 +721,10 @@
         bulkFillFieldName: index === 0 ? "发货期时间" : `发货期时间${rowNumber}`
       });
     }
-    addControlField(section, addField, "港口", root.querySelector("input.J-port"), {
+    const portControl = root.querySelector("input.J-port");
+    addControlField(section, addField, "港口", portControl, {
       domScope: SECTION_ROOTS.sent,
-      domIndex: 0
+      domIndex: getScopedDomIndex(SECTION_ROOTS.sent, portControl)
     });
   }
 
@@ -749,19 +750,18 @@
   function extractFaq(section, addField) {
     const root = findSectionRoot("faq");
     if (!root) return;
-    let domIndex = 0;
     [...root.querySelectorAll(".atom-faq")].forEach((block, index) => {
       const controls = block.querySelectorAll("textarea");
       if (controls[0]) {
         addControlField(section, addField, `FAQ问题${index + 1}`, controls[0], {
           domScope: SECTION_ROOTS.faq,
-          domIndex: domIndex++
+          domIndex: getScopedDomIndex(SECTION_ROOTS.faq, controls[0])
         });
       }
       if (controls[1]) {
         addControlField(section, addField, `FAQ答案${index + 1}`, controls[1], {
           domScope: SECTION_ROOTS.faq,
-          domIndex: domIndex++
+          domIndex: getScopedDomIndex(SECTION_ROOTS.faq, controls[1])
         });
       }
     });
@@ -817,8 +817,7 @@
     const option = select?.selectedOptions?.[0] || [...(select?.options || [])].find((item) => item.selected);
     const text = getPreferredOptionLabel([
       option?.getAttribute("cz-html"),
-      option?.textContent,
-      option?.value
+      option?.textContent
     ]);
     return /^(请选择|please select)$/i.test(text) ? "" : text;
   }
@@ -827,8 +826,7 @@
     return [...(select?.options || [])]
       .map((option) => getPreferredOptionLabel([
         option.getAttribute("cz-html"),
-        option.textContent,
-        option.value
+        option.textContent
       ]))
       .filter((text) => text && !/^(请选择|please select)$/i.test(text));
   }
@@ -852,6 +850,14 @@
     if (name) return tag + "[name='" + cssEscape(name) + "']";
     const className = [...control.classList || []].find(Boolean);
     return className ? tag + "." + cssEscape(className) : tag;
+  }
+
+  function getScopedDomIndex(scopeSelector, control) {
+    if (!scopeSelector || !control) return -1;
+    const scope = document.querySelector(scopeSelector);
+    const locator = getDomLocator(control);
+    if (!scope || !locator) return -1;
+    return [...scope.querySelectorAll(locator)].indexOf(control);
   }
 
   function cssEscape(value) {
