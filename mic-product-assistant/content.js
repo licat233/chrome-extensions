@@ -177,6 +177,7 @@
         required: Boolean(field.required),
         controlType: field.controlType || "text",
         value: field.value ?? "",
+        ...(typeof field.valueState === "string" ? { valueState: field.valueState } : {}),
         ...(options.length ? { options } : {}),
         ...(typeof field.otherInputSupported === "boolean" ? { otherInputSupported: field.otherInputSupported } : {}),
         ...(field.otherInputLocator ? { otherInputLocator: field.otherInputLocator } : {}),
@@ -225,7 +226,7 @@
     const fields = extractedSections.flatMap((section) => section.fields);
     const lengthMetadata = collectFieldLengthMetadata(extractedSections);
     const customFields = fields.filter((field) => field.fieldOrigin === "user_added_custom_attribute");
-    const populatedFields = fields.filter((field) => hasExtractedValue(field.value));
+    const contextSummary = summarizeContextFields(fields);
     const warnings = extractedSections.flatMap((section) =>
       section.fields.flatMap((field) => {
         const fieldWarnings = [];
@@ -254,8 +255,8 @@
 
     return {
       schema: "mic-product-edit-context/v1",
-      contractVersion: "1.4",
-      purpose: "供 AI 理解当前 MIC 产品编辑页的可回填表单字段，并基于原值逐字段优化",
+      contractVersion: "1.5",
+      purpose: "供 AI 理解当前 MIC 产品编辑页的可回填表单字段、当前值及初始 DOM 状态，并基于权威产品资料逐字段优化",
       extractedAt: new Date().toISOString(),
       page: { category },
       classificationGuide: {
@@ -264,12 +265,13 @@
         user_added_custom_attribute: "用户通过“添加自定义属性”手动新增的属性名与属性值",
         mic_builtin: "MIC 页面默认自带的普通表单字段"
       },
+      valueStateSemantics: "unchanged_from_initial 表示当前值与初始 DOM 值相同，可能是平台默认值，也可能是服务器载入的已有产品值；changed_since_initial 只表示 DOM 值自初始加载后发生变化，不证明是人工填写或已获批准；placeholder、not_rendered、not_comparable 分别表示占位值、动态控件尚未渲染、无法比较。valueState 不证明产品事实。",
       summary: {
         sectionCount: extractedSections.length,
         fieldCount: fields.length,
         defaultFieldCount: fields.length - customFields.length,
         customFieldCount: customFields.length,
-        populatedFieldCount: populatedFields.length,
+        ...contextSummary,
         warningCount: warnings.length
       },
       ...(warnings.length ? { warnings } : {}),
@@ -454,6 +456,7 @@
         fieldType: candidateReady ? "页面字段（MIC 默认）" : "动态字段（填写产品名称后生成候选词）",
         controlType: "checkbox-group",
         value: centerWords.filter((item) => item.checked).map(centerWordText),
+        valueState: candidateReady ? getControlGroupValueState(centerWords) : "not_rendered",
         options: centerWords.map(centerWordText),
         domLocator: "input[name='prodCenterWord']",
         active: candidateReady
@@ -471,7 +474,8 @@
       addField(section, {
         fieldName: "产品分组",
         controlType: "selector",
-        value: productGroup.label
+        value: productGroup.label,
+        valueState: normalizeProductGroupLabel(productGroup.label) ? "not_comparable" : "placeholder"
       });
     }
     addControlField(section, addField, "产品型号", root.querySelector("input[name='prodModel']"));
@@ -538,6 +542,7 @@
         required: isRequiredField(block),
         controlType,
         value,
+        valueState: getControlGroupValueState(boxes.length ? [...boxes, other] : [select, other]),
         options,
         otherInputSupported,
         ...(otherInputSupported ? {
@@ -566,6 +571,7 @@
         required: isRequiredField(control.closest(".form-item")),
         controlType: "text",
         value: control.value || "",
+        valueState: getControlValueState(control),
         ...(Number(control.getAttribute("maxlength") || 0) > 0 ? { maxLength: Number(control.getAttribute("maxlength")) } : {}),
         domLocator: getDomLocator(control),
         domScope: SECTION_ROOTS.customProperties
@@ -585,6 +591,7 @@
         fieldType: "自定义属性（手动添加）",
         controlType: "custom-attribute-pair",
         value: valueInput.value || "",
+        valueState: getControlGroupValueState([nameInput, valueInput]),
         bulkFillFieldName: nameInput.value.trim() || ("未命名自定义属性" + (index + 1)),
         ...(Number.isFinite(valueMaxLength) && valueMaxLength > 0 ? { maxLength: valueMaxLength } : {}),
         ...(Number.isFinite(nameMaxLength) && nameMaxLength > 0 ? { nameMaxLength } : {}),
@@ -629,6 +636,7 @@
       required: false,
       controlType: "text",
       value: "",
+      valueState: "not_rendered",
       active: false,
       domLocator: "button.J-btn-addSpecGroup -> input[name='specName']"
     });
@@ -640,6 +648,7 @@
       required: false,
       controlType: "text-list",
       value: "",
+      valueState: "not_rendered",
       active: false,
       domLocator: "button.J-btn-addSpecGroup -> input[name='specValue']"
     });
@@ -655,6 +664,7 @@
       bulkFillFieldName: "FOB价格模式",
       controlType: "radio-group",
       value: activeMode === "0" ? "一口价/按规格价格销售" : activeMode === "1" ? "阶梯价销售" : activeMode === "2" ? "区间价销售" : "",
+      valueState: getControlGroupValueState(modeControls),
       options: ["一口价/按规格价格销售", "阶梯价销售", "区间价销售"],
       domLocator: "input[name='fobPriceType']"
     });
@@ -789,6 +799,7 @@
       required: isRequiredField(fieldRoot),
       controlType: isSelect ? "select" : type,
       value: isSelect ? selectedOptionText(control) : control.value || "",
+      valueState: getControlValueState(control),
       options: isSelect ? selectOptions(control) : [],
       ...(Number.isFinite(maxLength) && maxLength > 0 ? { maxLength } : {}),
       domLocator: getDomLocator(control),
@@ -813,6 +824,7 @@
       required: isRequiredField(controls[0].closest(".form-item")),
       controlType: "radio-group",
       value: selected ? choiceText(selected) : "",
+      valueState: getControlGroupValueState(controls),
       options: controls.map(choiceText),
       active: controls.some((item) => !item.disabled && isVisible(item)),
       disabled: controls.every((item) => Boolean(item.disabled)),
@@ -830,6 +842,7 @@
       required: isRequiredField(controls[0].closest(".form-item")),
       controlType: multiple ? "checkbox-group" : "radio-group",
       value: multiple ? selected : selected[0] || "",
+      valueState: getControlGroupValueState(controls),
       options: controls.map(choiceText),
       domLocator: getDomLocator(controls[0])
     });
@@ -912,6 +925,67 @@
 
   function hasExtractedValue(value) {
     return Array.isArray(value) ? value.some(hasExtractedValue) : String(value ?? "").trim().length > 0;
+  }
+
+  function getControlValueState(control) {
+    if (!control) return "not_comparable";
+    const tagName = String(control.tagName || "").toUpperCase();
+    const type = String(control.type || "").toLowerCase();
+
+    if (tagName === "SELECT") {
+      const options = Array.from(control.options || []);
+      const explicitDefaults = options.flatMap((option, index) => option.defaultSelected ? [index] : []);
+      const defaultIndexes = explicitDefaults.length
+        ? explicitDefaults
+        : (!control.multiple && options.length ? [0] : []);
+      const selectedIndexes = options.flatMap((option, index) => option.selected ? [index] : []);
+      return JSON.stringify(selectedIndexes) === JSON.stringify(defaultIndexes)
+        ? "unchanged_from_initial"
+        : "changed_since_initial";
+    }
+
+    if (type === "checkbox" || type === "radio") {
+      return Boolean(control.checked) === Boolean(control.defaultChecked)
+        ? "unchanged_from_initial"
+        : "changed_since_initial";
+    }
+
+    if ("defaultValue" in Object(control)) {
+      return String(control.value ?? "") === String(control.defaultValue ?? "")
+        ? "unchanged_from_initial"
+        : "changed_since_initial";
+    }
+
+    return "not_comparable";
+  }
+
+  function getControlGroupValueState(controls) {
+    const states = (controls || []).filter(Boolean).map(getControlValueState);
+    if (!states.length) return "not_comparable";
+    if (states.includes("changed_since_initial")) return "changed_since_initial";
+    return states.every((state) => state === "unchanged_from_initial")
+      ? "unchanged_from_initial"
+      : "not_comparable";
+  }
+
+  function summarizeContextFields(fields) {
+    const valueStateCounts = {
+      unchanged_from_initial: 0,
+      changed_since_initial: 0,
+      placeholder: 0,
+      not_rendered: 0,
+      not_comparable: 0
+    };
+    (fields || []).forEach((field) => {
+      const state = Object.prototype.hasOwnProperty.call(valueStateCounts, field.valueState)
+        ? field.valueState
+        : "not_comparable";
+      valueStateCounts[state] += 1;
+    });
+    return {
+      nonEmptyFieldCount: (fields || []).filter((field) => hasExtractedValue(field.value)).length,
+      valueStateCounts
+    };
   }
 
   function getPreferredOptionLabel(values) {
