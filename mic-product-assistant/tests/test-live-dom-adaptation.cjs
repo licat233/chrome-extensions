@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const source = fs.readFileSync(path.join(__dirname, "content.js"), "utf8");
+const source = fs.readFileSync(path.join(__dirname, "..", "content.js"), "utf8");
 
 function sliceBetween(startMarker, endMarker) {
   const start = source.indexOf(startMarker);
