@@ -131,6 +131,7 @@ jobs:
             - v0.3.8：Context 增加自定义属性重名 warning 和重复控件 scope/index；回读校验按板块唯一定位
             - v0.3.8：保护现有产品分组选择；标题失焦不再点击任意表单项；填充前后回读分组，变化时报告 PRODUCT_GROUP_CHANGED；更新后需重新加载扩展并刷新 MIC 编辑页
             - v0.3.9：恢复 MIC 页面 SECTION_ROOTS 板块选择器注册表，修复插件执行时报 SECTION_ROOTS is not defined
+            - v0.3.10：产品 Context contractVersion 1.3、类别 Schema 1.2；新增 maxlength 覆盖统计、重复控件 domScope/domIndex，以及 U+FFFD 选项文本编码异常 warning
           - **MIC Course Video Link Downloader v__VIDEO_VERSION__**
           
           ## 安装
