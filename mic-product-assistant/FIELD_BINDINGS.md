@@ -100,6 +100,18 @@
 - FOB 价格区有 3 套互斥 DOM：`.J-sku-price`、`.J-ladder-price`、`.J-reference-price`。填价格前必须先激活对应模式，并同步隐藏的 `prodSku` 数据。
 
 
+### Context 值状态与非空值统计（v0.3.13）
+
+- 产品编辑 Context contractVersion 升级为 1.5。
+- `summary.nonEmptyFieldCount` 只统计当前值非空的字段；平台默认值、占位值、服务器载入的已有产品值均可能计入，不代表真实产品资料已填写数量。
+- `summary.valueStateCounts` 统计各字段的 DOM 初始状态：
+  - `unchanged_from_initial`：当前值与初始 DOM 值一致；可能是页面默认值，也可能是服务器载入的已有产品值。
+  - `changed_since_initial`：当前值与初始 DOM 值不同；不证明是人工填写或已获批准。
+  - `placeholder`：页面占位值，例如“请选择”。
+  - `not_rendered`：动态字段尚未渲染。
+  - `not_comparable`：无法从 DOM 比较。
+- 以上状态不能代替产品资料来源核验。特别是新建 Listing 的库存默认值 `0`，不能仅凭非空或 active 就当成实际库存；MOQ 和 FOB 单价没有可靠来源时仍须留空。
+
 ### FOB 规格价格控件状态（v0.3.11）
 
 - 产品 Context 会单独导出“最小起订量设置” radio-group 的 options、当前 value、active、disabled 和 DOM 定位信息。
