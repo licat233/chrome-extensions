@@ -75,6 +75,7 @@ function testProductGroupChangeIsDetected() {
   assert.equal(sameProductGroupState(original, { ...original }), true);
   assert.equal(sameProductGroupState(original, { label: "请选择", id: "" }), false);
   assert.equal(sameProductGroupState(original, { label: original.label, id: "group-18" }), false);
+  assert.equal(sameProductGroupState({ label: original.label, id: "" }, { label: original.label, id: "group-17" }), true);
   assert.equal(sameProductGroupState({ label: "", id: "" }, { label: "请选择", id: "" }), true);
   assert.equal(normalizeProductGroupLabel("请选择"), "");
 
