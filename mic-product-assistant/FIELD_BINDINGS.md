@@ -105,5 +105,3 @@
 - 产品 Context 会单独导出“最小起订量设置” radio-group 的 options、当前 value、active、disabled 和 DOM 定位信息。
 - `active` 表示控件当前可见且未禁用；`disabled` 反映浏览器原生控件禁用状态。
 - MOQ、SKU 单价、库存等输入框保留页面原始 value，并额外导出 active/disabled；特别是禁用输入框中的库存 `0` 不得解释为已确认的实际库存。
-
-[executed on device: armor-nas (5f965572-7d26-4c06-82e1-be3d22583b96)]
