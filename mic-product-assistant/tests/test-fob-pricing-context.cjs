@@ -38,11 +38,12 @@ const addFobChoiceGroupField = new Function(
     "\nreturn addFobChoiceGroupField;"
 )(isRequiredField, choiceText, isVisible, getDomLocator, getScopedDomIndex, SECTION_ROOTS);
 
+let currentRoot = null;
 const extractFobPricing = new Function(
   "findSectionRoot", "addFobControlField", "addFobChoiceGroupField", "getSkuPriceRows",
   sliceBetween("  function extractFobPricing(", "\n  function extractUnit(") +
     "\nreturn extractFobPricing;"
-)(root => root, addFobControlField, addFobChoiceGroupField, root => root.rows);
+)(() => currentRoot, addFobControlField, addFobChoiceGroupField, root => root.rows);
 
 function input(name, value, options = {}) {
   return {
@@ -88,7 +89,7 @@ function makeContext({ enabled = false, strategy = "" } = {}) {
       return null;
     }
   };
-  const root = {
+  currentRoot = {
     rows: [row],
     querySelectorAll: selector => {
       if (selector === "input[name='fobPriceType']") return [mode];
