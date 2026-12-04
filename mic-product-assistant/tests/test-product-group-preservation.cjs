@@ -14,19 +14,19 @@ function functionSource(startMarker, endMarker) {
 
 const normalize = value => String(value || "")
   .toLowerCase()
-  .replace(/\\s+/g, "")
-  .replace(/[：:：*＊()（）\\[\\]【】,，;；。.\\-_/\\\\]/g, "");
+  .replace(/\s+/g, "")
+  .replace(/[：:：*＊()（）\[\]【】,，;；。. \-_/\\]/g, "");
 
 const normalizeProductGroupLabel = new Function(
   "normalize",
-  functionSource("  function normalizeProductGroupLabel(", "\\n  function sameProductGroupState(") +
-    "\\nreturn normalizeProductGroupLabel;"
+  functionSource("  function normalizeProductGroupLabel(", "\n  function sameProductGroupState(") +
+    "\nreturn normalizeProductGroupLabel;"
 )(normalize);
 
 const sameProductGroupState = new Function(
   "normalizeProductGroupLabel",
-  functionSource("  function sameProductGroupState(", "\\n  function verifyProductGroupPreserved(") +
-    "\\nreturn sameProductGroupState;"
+  functionSource("  function sameProductGroupState(", "\n  function verifyProductGroupPreserved(") +
+    "\nreturn sameProductGroupState;"
 )(normalizeProductGroupLabel);
 
 function testReadProductGroupSnapshot() {
@@ -53,12 +53,12 @@ function testReadProductGroupSnapshot() {
   };
   const read = new Function(
     "document", "findSectionRoot", "cleanText",
-    functionSource("  function readProductGroupState(", "\\n  function normalizeProductGroupLabel(") +
-      "\\nreturn readProductGroupState;"
+    functionSource("  function readProductGroupState(", "\n  function normalizeProductGroupLabel(") +
+      "\nreturn readProductGroupState;"
   )(
     {},
     () => root,
-    value => String(value || "").replace(/\\s+/g, " ").trim()
+    value => String(value || "").replace(/\s+/g, " ").trim()
   );
 
   assert.deepEqual(read(), {
@@ -81,8 +81,8 @@ function testProductGroupChangeIsDetected() {
   const diagnostics = [];
   const verify = new Function(
     "readProductGroupState", "sameProductGroupState", "recordFillIssue", "activeFillDiagnostics",
-    functionSource("  function verifyProductGroupPreserved(", "\\n  function readPageIdentity(") +
-      "\\nreturn verifyProductGroupPreserved;"
+    functionSource("  function verifyProductGroupPreserved(", "\n  function readPageIdentity(") +
+      "\nreturn verifyProductGroupPreserved;"
   )(
     () => ({ label: "请选择", id: "" }),
     sameProductGroupState,
@@ -105,16 +105,16 @@ function testBlurTargetCannotClickAnotherFormItem() {
   const dispatched = [];
   const clickOutside = new Function(
     "document", "dispatchMouseIntent",
-    functionSource("  function clickOutsideControl(", "\\n  function waitForFreshMatchingCenterWord(") +
-      "\\nreturn clickOutsideControl;"
+    functionSource("  function clickOutsideControl(", "\n  function waitForFreshMatchingCenterWord(") +
+      "\nreturn clickOutsideControl;"
   )(document, target => dispatched.push(target));
 
   clickOutside({ nodeName: "TEXTAREA" });
   assert.deepEqual(dispatched, [body], "Only the neutral body may receive the synthetic blur click");
-  assert.match(source, /productGroup:\\s*readProductGroupState\\(\\)/);
-  assert.match(source, /verifyProductGroupPreserved\\(pageIdentity, "标题与中心词处理后"\\)/);
-  assert.match(source, /verifyProductGroupPreserved\\(pageIdentity, "全部字段填充后"\\)/);
-  assert.match(source, /const fallback = document\\.body \\|\\| document\\.documentElement/);
+  assert.match(source, /productGroup:\s*readProductGroupState\(\)/);
+  assert.match(source, /verifyProductGroupPreserved\(pageIdentity, "标题与中心词处理后"\)/);
+  assert.match(source, /verifyProductGroupPreserved\(pageIdentity, "全部字段填充后"\)/);
+  assert.match(source, /const fallback = document\.body \|\| document\.documentElement/);
 }
 
 function run() {
