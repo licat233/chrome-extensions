@@ -36,7 +36,7 @@
 
 `select`、`radio`、`checkbox` 字段会包含 `options: [...]`。select/radio 只接受一个精确选项；checkbox 可多选。只有字段明确支持 Other 动态输入时，才允许用 `Other: 自定义值` 写入附加输入框。`产品展示` 和 `产品详情` 不参与一键提取。`运费信息` 中的 `运费模板` 会从当前页面提取为真实 select 字段及 options；默认选择“官方物流运费模板（默认推荐）”，选项不存在时不虚报成功。
 
-当前产品编辑 Context 的 contractVersion 为 1.2，类别 Schema 的 contractVersion 为 1.1。提取结果包含 capabilities，并为输入字段提供 maxLength、nameMaxLength 和 otherInputMaxLength（页面实际提供时）。capabilities 描述单选中心词、关键词/亮点/FAQ、自定义属性、规格组、Other 动态输入和填充后回读校验等实际能力。ceiling 只描述插件能处理多少输入，不代表 MIC 平台当前允许/推荐填写多少。EAF Skill 必须按当前 MIC 运营规则决定业务数量，并按真实控件类型和字段长度生成文本。
+当前产品编辑 Context 的 contractVersion 为 1.3，类别 Schema 的 contractVersion 为 1.2。提取结果包含 capabilities，并为输入字段提供 maxLength、nameMaxLength 和 otherInputMaxLength（页面实际提供时）。另有 lengthMetadata 汇总 text/textarea 控件的 maxlength 属性覆盖情况，并列出未提供该属性的字段；缺少 maxlength 只表示当前 DOM 未暴露该属性，不代表 MIC 平台没有其他长度限制。重复控件会提供 domScope 与 domIndex，供 AI 精确识别板块内的字段位置。平台选项优先使用未损坏的可见文本；若所有来源仍包含 Unicode 替换字符（U+FFFD），Context warnings 会标记 FIELD_TEXT_ENCODING_REPLACEMENT，不能把损坏文本用于严格选项匹配。capabilities 描述单选中心词、关键词/亮点/FAQ、自定义属性、规格组、Other 动态输入和填充后回读校验等实际能力。ceiling 只描述插件能处理多少输入，不代表 MIC 平台当前允许/推荐填写多少。EAF Skill 必须按当前 MIC 运营规则决定业务数量，并按真实控件类型和字段长度生成文本。
 
 提取结果里的 `fieldName` 表示当前页面的具体表单槽位，`bulkFillFieldName` 表示生成回填文本时应使用的字段名。例如多个规格值槽位会提取为 `规格1值1`、`规格1值2`，但它们的 `bulkFillFieldName` 都是 `规格值`，AI 应生成 `规格值：A; B`。
 
@@ -184,3 +184,12 @@
 - 恢复 MIC 表单板块与 DOM 选择器的 `SECTION_ROOTS` 注册表，修复 v0.3.8 执行时出现的 `SECTION_ROOTS is not defined`。
 - 增加板块注册表回归测试，确保所有提取、填充和回读所需的页面根节点均已定义。
 - 更新后请在 Chrome 扩展程序页面重新加载插件，并刷新 MIC 编辑页。
+
+
+## 0.3.10｜Context 字段定位与文本质量
+
+- 当前产品编辑 Context contractVersion 升级为 1.3；类别 Schema contractVersion 升级为 1.2。
+- select、radio 与 checkbox 选项标签优先采用未包含 U+FFFD 的来源；如果 DOM 提供的所有文本来源均已损坏，会在 warnings 中输出 `FIELD_TEXT_ENCODING_REPLACEMENT`，避免 AI 将损坏文本当作可精确匹配选项。
+- Context 新增 `lengthMetadata`，统计 text/textarea 的 `maxlength` 属性覆盖情况并列出未提供属性的字段。未提供 `maxlength` 不等于平台没有长度限制。
+- 产品亮点、FAQ 与港口字段增加 `domScope` / `domIndex`；类别 Schema 同步保留字段定位元数据。
+- 更新后在 Chrome 扩展程序页面重新加载插件，并刷新 MIC 产品编辑页后重新提取 Context。
