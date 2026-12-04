@@ -222,20 +222,30 @@
         fields: section.fields
       }));
     const fields = extractedSections.flatMap((section) => section.fields);
+    const lengthMetadata = collectFieldLengthMetadata(extractedSections);
     const customFields = fields.filter((field) => field.fieldOrigin === "user_added_custom_attribute");
     const populatedFields = fields.filter((field) => hasExtractedValue(field.value));
-    const warnings = fields.flatMap((field) => {
-      if (field.fieldOrigin !== "user_added_custom_attribute") return [];
-      const collision = getBuiltinFieldCollision(field.fieldName);
-      return collision ? [{
-        code: "CUSTOM_ATTRIBUTE_NAME_COLLIDES_WITH_BUILTIN",
-        section: "产品属性",
-        fieldName: field.fieldName,
-        conflictingSection: collision.section,
-        conflictingFieldName: collision.fieldName,
-        message: "自定义属性名称与 MIC 内置字段“" + collision.fieldName + "”重名；插件不会将该内置字段值写入此自定义属性。"
-      }] : [];
-    });
+    const warnings = extractedSections.flatMap((section) =>
+      section.fields.flatMap((field) => {
+        const fieldWarnings = [];
+        if (field.fieldOrigin === "user_added_custom_attribute") {
+          const collision = getBuiltinFieldCollision(field.fieldName);
+          if (collision) {
+            fieldWarnings.push({
+              code: "CUSTOM_ATTRIBUTE_NAME_COLLIDES_WITH_BUILTIN",
+              section: section.name,
+              fieldName: field.fieldName,
+              conflictingSection: collision.section,
+              conflictingFieldName: collision.fieldName,
+              message: "自定义属性名称与 MIC 内置字段“" + collision.fieldName + "”重名；插件不会将该内置字段值写入此自定义属性。"
+            });
+          }
+        }
+        const encodingWarning = getFieldEncodingWarning(section.name, field);
+        if (encodingWarning) fieldWarnings.push(encodingWarning);
+        return fieldWarnings;
+      })
+    );
     const category = cleanText(
       document.querySelector(".selected-catlog .J-selected-cat-text, .selected-catlog .J-selected-cat-text span")?.textContent ||
       document.querySelector("[data-anchor='cateCode'] .J-selector-text")?.textContent || ""
@@ -243,7 +253,7 @@
 
     return {
       schema: "mic-product-edit-context/v1",
-      contractVersion: "1.2",
+      contractVersion: "1.3",
       purpose: "供 AI 理解当前 MIC 产品编辑页的可回填表单字段，并基于原值逐字段优化",
       extractedAt: new Date().toISOString(),
       page: { category },
@@ -263,6 +273,7 @@
       },
       ...(warnings.length ? { warnings } : {}),
       capabilities: extractPageCapabilities(),
+      lengthMetadata,
       sections: extractedSections
     };
   }
@@ -307,7 +318,11 @@
             ...(Number.isFinite(field.maxLength) && field.maxLength > 0 ? { maxLength: field.maxLength } : {}),
             ...(Number.isFinite(field.nameMaxLength) && field.nameMaxLength > 0 ? { nameMaxLength: field.nameMaxLength } : {}),
             ...(Number.isFinite(field.otherInputMaxLength) && field.otherInputMaxLength > 0 ? { otherInputMaxLength: field.otherInputMaxLength } : {}),
-            ...(field.domLocator ? { domLocator: field.domLocator } : {})
+            ...(field.domLocator ? { domLocator: field.domLocator } : {}),
+            ...(field.domScope ? { domScope: field.domScope } : {}),
+            ...(Number.isInteger(field.domIndex) && field.domIndex >= 0 ? { domIndex: field.domIndex } : {}),
+            ...(field.nameLocator ? { nameLocator: field.nameLocator } : {}),
+            ...(field.valueLocator ? { valueLocator: field.valueLocator } : {})
           }];
         });
 
@@ -323,10 +338,14 @@
 
     const fields = sections.flatMap((section) => section.fields);
     const standardProperties = fields.filter((field) => field.fieldOrigin === "mic_standard_property");
+    const lengthMetadata = collectFieldLengthMetadata(sections);
+    const warnings = sections.flatMap((section) =>
+      section.fields.map((field) => getFieldEncodingWarning(section.name, field)).filter(Boolean)
+    );
 
     return {
       schema: "mic-category-form-schema/v1",
-      contractVersion: "1.1",
+      contractVersion: "1.2",
       purpose: "供 AI 复用某个 MIC 类别的真实表单结构；不包含当前产品值，不作为产品事实来源",
       capturedAt: context.extractedAt || new Date().toISOString(),
       category: {
@@ -343,9 +362,12 @@
         fieldCount: fields.length,
         standardPropertyCount: standardProperties.length,
         excludedCurrentProductCustomAttributeCount: excludedCurrentProductCustomAttributes.length,
-        excludedNonBulkFillFieldCount: excludedNonBulkFillFields.length
+        excludedNonBulkFillFieldCount: excludedNonBulkFillFields.length,
+        warningCount: warnings.length
       },
       capabilities: context.capabilities || {},
+      lengthMetadata,
+      ...(warnings.length ? { warnings } : {}),
       sections
     };
   }
@@ -457,7 +479,10 @@
     const root = findSectionRoot("highlights");
     if (!root) return;
     [...root.querySelectorAll("textarea.highlight-text, textarea[placeholder='请输入产品亮点']")]
-      .forEach((control, index) => addControlField(section, addField, `产品亮点${index + 1}`, control));
+      .forEach((control, index) => addControlField(section, addField, `产品亮点${index + 1}`, control, {
+        domScope: SECTION_ROOTS.highlights,
+        domIndex: index
+      }));
   }
 
   function extractProductAttributes(section, addField) {
@@ -675,7 +700,11 @@
   function extractSimpleSection(section, addField, rootName, bindings) {
     const root = findSectionRoot(rootName);
     if (!root) return;
-    bindings.forEach(([name, selector]) => addControlField(section, addField, name, root.querySelector(selector)));
+    bindings.forEach(([name, selector]) =>
+      addControlField(section, addField, name, root.querySelector(selector), {
+        domScope: SECTION_ROOTS[rootName]
+      })
+    );
   }
 
   function extractDelivery(section, addField) {
@@ -692,7 +721,10 @@
         bulkFillFieldName: index === 0 ? "发货期时间" : `发货期时间${rowNumber}`
       });
     }
-    addControlField(section, addField, "港口", root.querySelector("input.J-port"));
+    addControlField(section, addField, "港口", root.querySelector("input.J-port"), {
+      domScope: SECTION_ROOTS.sent,
+      domIndex: 0
+    });
   }
 
   function extractSample(section, addField) {
@@ -717,10 +749,21 @@
   function extractFaq(section, addField) {
     const root = findSectionRoot("faq");
     if (!root) return;
+    let domIndex = 0;
     [...root.querySelectorAll(".atom-faq")].forEach((block, index) => {
       const controls = block.querySelectorAll("textarea");
-      addControlField(section, addField, `FAQ问题${index + 1}`, controls[0]);
-      addControlField(section, addField, `FAQ答案${index + 1}`, controls[1]);
+      if (controls[0]) {
+        addControlField(section, addField, `FAQ问题${index + 1}`, controls[0], {
+          domScope: SECTION_ROOTS.faq,
+          domIndex: domIndex++
+        });
+      }
+      if (controls[1]) {
+        addControlField(section, addField, `FAQ答案${index + 1}`, controls[1], {
+          domScope: SECTION_ROOTS.faq,
+          domIndex: domIndex++
+        });
+      }
     });
   }
 
@@ -756,7 +799,12 @@
   }
 
   function choiceText(control) {
-    return cleanText(control.getAttribute("cz-html") || control.closest("label")?.textContent || control.value || "");
+    return getPreferredOptionLabel([
+      control.getAttribute("cz-html"),
+      control.closest("label")?.textContent,
+      control.textContent,
+      control.value
+    ]);
   }
 
   function isOtherChoiceControl(control) {
@@ -767,13 +815,21 @@
 
   function selectedOptionText(select) {
     const option = select?.selectedOptions?.[0] || [...(select?.options || [])].find((item) => item.selected);
-    const text = cleanText(option?.getAttribute("cz-html") || option?.textContent || "");
+    const text = getPreferredOptionLabel([
+      option?.getAttribute("cz-html"),
+      option?.textContent,
+      option?.value
+    ]);
     return /^(请选择|please select)$/i.test(text) ? "" : text;
   }
 
   function selectOptions(select) {
     return [...(select?.options || [])]
-      .map((option) => cleanText(option.getAttribute("cz-html") || option.textContent || ""))
+      .map((option) => getPreferredOptionLabel([
+        option.getAttribute("cz-html"),
+        option.textContent,
+        option.value
+      ]))
       .filter((text) => text && !/^(请选择|please select)$/i.test(text));
   }
 
@@ -813,6 +869,52 @@
 
   function hasExtractedValue(value) {
     return Array.isArray(value) ? value.some(hasExtractedValue) : String(value ?? "").trim().length > 0;
+  }
+
+  function getPreferredOptionLabel(values) {
+    const candidates = (Array.isArray(values) ? values : [values])
+      .map(cleanText)
+      .filter(Boolean);
+    return candidates.find((value) => !value.includes("\uFFFD")) || candidates[0] || "";
+  }
+
+  function getFieldEncodingWarning(sectionName, field) {
+    const affectedValues = [];
+    if (String(field.value ?? "").includes("\uFFFD")) affectedValues.push("value");
+    (field.options || []).forEach((value, index) => {
+      if (String(value ?? "").includes("\uFFFD")) affectedValues.push(`options[${index}]`);
+    });
+    if (!affectedValues.length) return null;
+    return {
+      code: "FIELD_TEXT_ENCODING_REPLACEMENT",
+      section: sectionName,
+      fieldName: field.fieldName,
+      affectedValues,
+      message: "字段值或平台选项包含 Unicode 替换字符（U+FFFD），可能发生文本编码损坏；请先核对 MIC 页面原文，不得将损坏选项用于严格匹配。"
+    };
+  }
+
+  function collectFieldLengthMetadata(sections) {
+    const textFields = (sections || []).flatMap((section) =>
+      (section.fields || [])
+        .filter((field) => ["text", "textarea"].includes(field.controlType))
+        .map((field) => ({ section: section.name, field }))
+    );
+    const missing = textFields.filter(({ field }) => !(Number.isFinite(field.maxLength) && field.maxLength > 0));
+    return {
+      source: "DOM maxlength attribute",
+      controlTypes: ["text", "textarea"],
+      textControlCount: textFields.length,
+      maxLengthProvidedCount: textFields.length - missing.length,
+      maxLengthNotProvidedCount: missing.length,
+      maxLengthNotProvidedFields: missing.map(({ section, field }) => ({
+        section,
+        fieldName: field.fieldName,
+        controlType: field.controlType,
+        ...(field.domLocator ? { domLocator: field.domLocator } : {})
+      })),
+      interpretation: "未提供 maxlength 仅表示当前 DOM 未暴露该属性，不代表 MIC 平台没有其他长度限制。"
+    };
   }
 
   function cleanText(value) {
