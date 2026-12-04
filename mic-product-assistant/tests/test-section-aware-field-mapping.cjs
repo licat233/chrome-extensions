@@ -208,10 +208,29 @@ function testExactPropertyMatchingAndUniqueLocators() {
   assert.match(customFillSource, /reserved\.has\(normalizedName\)/);
 }
 
+function testSectionRootRegistryIsComplete() {
+  const match = source.match(/const SECTION_ROOTS = \{([\s\S]*?)\n  \};/);
+  assert.ok(match, "SECTION_ROOTS must be declared before findSectionRoot uses it");
+  const roots = new Function("return ({" + match[1] + "});")();
+  const expectedKeys = [
+    "basicInfo", "productDisplay", "specManagement", "specSku",
+    "customProperties", "ladderPrices", "highlights", "faq",
+    "keywords", "detail", "unit", "package", "shipping",
+    "sent", "sample", "otherInfo"
+  ];
+  assert.deepEqual(Object.keys(roots).sort(), expectedKeys.sort());
+  for (const [name, selector] of Object.entries(roots)) {
+    assert.equal(typeof selector, "string", name + " must have a CSS selector");
+    assert.ok(selector.trim(), name + " selector must not be empty");
+  }
+  assert.match(source, /const selector = SECTION_ROOTS\[name\]/);
+}
+
 function run() {
   testDuplicateFOBFieldIsSectionScoped();
   testFillAndReadbackIdentity();
   testExactPropertyMatchingAndUniqueLocators();
+  testSectionRootRegistryIsComplete();
   console.log("MIC_SECTION_AWARE_FIELD_MAPPING_TEST=PASS");
 }
 

@@ -78,6 +78,27 @@
     { names: ["产品详情", "details", "product details"], root: "detail" }
   ];
 
+  // Keep the DOM section registry separate from the display-name aliases:
+  // extraction, filling and readback all rely on these stable MIC page roots.
+  const SECTION_ROOTS = {
+    basicInfo: ".bd.J-bd:has([data-anchor='prodName'])",
+    productDisplay: ".form-item[data-anchor='picIds'], [data-anchor='picIds']",
+    specManagement: ".bd.J-bd.spec-mng[data-anchor='specsMng']",
+    specSku: ".bd.J-bd[data-anchor='skuFob']",
+    customProperties: ".bd.J-properties-wrap.J-bd[data-anchor='prodAttrs']",
+    ladderPrices: ".bd.J-bd[data-anchor='skuFob']",
+    highlights: "#highlightRoot",
+    faq: "#faqRoot",
+    keywords: ".form-item[data-anchor='prodKeyword']",
+    detail: ".prod-desc[data-anchor='prodDescript'], #detailRoot",
+    unit: ".bd.J-bd[data-anchor='unit']",
+    package: ".bd.J-bd[data-anchor='package']",
+    shipping: ".bd.J-bd[data-anchor='shipping']",
+    sent: ".bd.J-bd[data-anchor='sent']",
+    sample: ".bd.J-bd[data-anchor='sample']",
+    otherInfo: ".bd.J-bd[data-anchor='other'], .bd.J-bd[data-anchor='otherInfo'], .bd.J-bd:has(input[name='prodPaymentType'])"
+  };
+
   const SIMPLE_FIELD_BINDINGS = [
     { key: "产品名称", root: "basicInfo", selector: "textarea[name='prodName']" },
     { key: "产品型号", root: "basicInfo", selector: "input[name='prodModel']" },
