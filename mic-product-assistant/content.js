@@ -1085,7 +1085,7 @@
     if (!expected) return true;
     if (!actual) return false;
     return normalizeProductGroupLabel(expected.label) === normalizeProductGroupLabel(actual.label)
-      && String(expected.id || "") === String(actual.id || "");
+      && (!expected.id || String(expected.id) === String(actual.id || ""));
   }
 
   function verifyProductGroupPreserved(identity, stage) {
