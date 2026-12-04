@@ -42,10 +42,10 @@ const addFobChoiceGroupField = new Function(
 
 let currentRoot = null;
 const extractFobPricing = new Function(
-  "findSectionRoot", "addFobControlField", "addFobChoiceGroupField", "getSkuPriceRows",
+  "findSectionRoot", "addFobControlField", "addFobChoiceGroupField", "getSkuPriceRows", "getControlGroupValueState",
   sliceBetween("  function extractFobPricing(", "\n  function extractUnit(") +
     "\nreturn extractFobPricing;"
-)(() => currentRoot, addFobControlField, addFobChoiceGroupField, root => root.rows);
+)(() => currentRoot, addFobControlField, addFobChoiceGroupField, root => root.rows, getControlGroupValueState);
 
 function input(name, value, options = {}) {
   return {
