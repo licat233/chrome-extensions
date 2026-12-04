@@ -313,6 +313,7 @@
             required: Boolean(field.required),
             controlType: field.controlType,
             ...(typeof field.active === "boolean" ? { active: field.active } : {}),
+            ...(typeof field.disabled === "boolean" ? { disabled: field.disabled } : {}),
             ...(field.options?.length ? { options: field.options } : {}),
             ...(typeof field.otherInputSupported === "boolean" ? { otherInputSupported: field.otherInputSupported } : {}),
             ...(field.otherInputLocator ? { otherInputLocator: field.otherInputLocator } : {}),
@@ -346,7 +347,7 @@
 
     return {
       schema: "mic-category-form-schema/v1",
-      contractVersion: "1.2",
+      contractVersion: "1.3",
       purpose: "供 AI 复用某个 MIC 类别的真实表单结构；不包含当前产品值，不作为产品事实来源",
       capturedAt: context.extractedAt || new Date().toISOString(),
       category: {
