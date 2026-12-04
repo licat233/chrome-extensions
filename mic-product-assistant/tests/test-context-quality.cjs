@@ -103,6 +103,30 @@ function testSelectLabelsUseVisibleTextOnly() {
   );
 }
 
+function testScopedDomIndexHelper() {
+  const controls = [
+    { locator: "textarea.shared" },
+    { locator: "textarea.shared" },
+    { locator: "textarea.shared" }
+  ];
+  const scope = {
+    querySelectorAll: selector => selector === "textarea.shared" ? controls : []
+  };
+  const documentStub = {
+    querySelector: selector => selector === ".scope" ? scope : null
+  };
+  const getScopedDomIndex = new Function(
+    "document",
+    "getDomLocator",
+    sliceBetween("  function getScopedDomIndex(", "\n  function cssEscape(") +
+      "\nreturn getScopedDomIndex;"
+  )(documentStub, control => control?.locator || "");
+  assert.equal(getScopedDomIndex(".scope", controls[2]), 2);
+  assert.equal(getScopedDomIndex(".scope", controls[0]), 0);
+  assert.equal(getScopedDomIndex(".missing", controls[0]), -1);
+  assert.equal(getScopedDomIndex(".scope", null), -1);
+}
+
 function testLengthMetadataCoverage() {
   const metadata = collectFieldLengthMetadata([
     {
@@ -176,6 +200,7 @@ function run() {
   testOptionLabelFallback();
   testEncodingWarnings();
   testSelectLabelsUseVisibleTextOnly();
+  testScopedDomIndexHelper();
   testLengthMetadataCoverage();
   testRepeatedControlIdentity();
   testContractVersionsAndLengthExport();
