@@ -3,6 +3,9 @@
   window.__MIC_BULK_FILL_CONTENT_LOADED__ = true;
   let cancelPendingCenterWordFill = null;
   let activeFillDiagnostics = null;
+  // Preserve the first observed value independently of DOM defaultValue/defaultChecked.
+  // Fill operations may synchronize those browser defaults, so they cannot serve as a baseline.
+  const controlInitialSnapshots = new WeakMap();
 
   const MULTI_VALUE_KEYS = [
     "关键词",
@@ -255,7 +258,7 @@
 
     return {
       schema: "mic-product-edit-context/v1",
-      contractVersion: "1.5",
+      contractVersion: "1.6",
       purpose: "供 AI 理解当前 MIC 产品编辑页的可回填表单字段、当前值及初始 DOM 状态，并基于权威产品资料逐字段优化",
       extractedAt: new Date().toISOString(),
       page: { category },
@@ -265,7 +268,7 @@
         user_added_custom_attribute: "用户通过“添加自定义属性”手动新增的属性名与属性值",
         mic_builtin: "MIC 页面默认自带的普通表单字段"
       },
-      valueStateSemantics: "unchanged_from_initial 表示当前值与初始 DOM 值相同，可能是平台默认值，也可能是服务器载入的已有产品值；changed_since_initial 只表示 DOM 值自初始加载后发生变化，不证明是人工填写或已获批准；placeholder、not_rendered、not_comparable 分别表示占位值、动态控件尚未渲染、无法比较。valueState 不证明产品事实。",
+      valueStateSemantics: "unchanged_from_initial 表示当前值与插件首次观察该控件时保存的独立基线相同；changed_since_initial 表示当前值相对该基线发生变化。首次提取时记录已渲染控件；插件创建的动态控件在首次写入前记录基线。状态不证明人工填写、已保存或已获批准；placeholder、not_rendered、not_comparable 分别表示占位值、动态控件尚未渲染、无法比较。valueState 不证明产品事实。",
       summary: {
         sectionCount: extractedSections.length,
         fieldCount: fields.length,
@@ -658,14 +661,18 @@
     const root = findSectionRoot("specSku");
     if (!root) return;
     const modeControls = [...root.querySelectorAll("input[name='fobPriceType']")];
-    const activeMode = modeControls.find((item) => item.checked)?.value || "";
+    const selectedModeControl = modeControls.find((item) => item.checked);
+    const selectedModeValue = String(selectedModeControl?.value ?? "").trim();
+    // The live MIC form explicitly defines fobPriceType values 0, 1, 2 and 3.
+    // Never infer a commercial price mode from DOM order when the value is absent.
+    const activeMode = /^[0-3]$/.test(selectedModeValue) ? selectedModeValue : "";
     addField(section, {
       fieldName: "FOB价格模式",
       bulkFillFieldName: "FOB价格模式",
       controlType: "radio-group",
-      value: activeMode === "0" ? "一口价/按规格价格销售" : activeMode === "1" ? "阶梯价销售" : activeMode === "2" ? "区间价销售" : "",
+      value: getFobPriceModeLabel(activeMode, root),
       valueState: getControlGroupValueState(modeControls),
-      options: ["一口价/按规格价格销售", "阶梯价销售", "区间价销售"],
+      options: ["一口价销售", "按规格价格销售", "阶梯价销售", "区间价销售", "可洽谈"],
       domLocator: "input[name='fobPriceType']"
     });
 
@@ -707,6 +714,12 @@
         ["区间价最高价", "input.J-reference-price2"],
         ["区间价库存", "input[name='prodStockNewOfBase']"]
       ].forEach(([name, selector]) => addFobControlField(section, addField, name, root.querySelector(selector)));
+      return;
+    }
+
+    if (activeMode === "3") {
+      addFobControlField(section, addField, "可洽谈最小起订量", root.querySelector("input[name='prodMinimumOrderOfNegotiate']"));
+      addFobControlField(section, addField, "可洽谈库存", root.querySelector("input[name='prodStockNewOfNegotiate']"));
     }
   }
 
@@ -714,7 +727,7 @@
     const root = findSectionRoot("unit");
     if (!root) return;
     const mode = getCurrentFobPriceMode();
-    const selector = mode === "0" ? "select[name='prodMinimumOrderTypeOfNegotiate']" : mode === "2" ? "select[name='prodMinimumOrderTypeOfBase']" : "select[name='prodMinimumOrderTypeOfLadder']";
+    const selector = mode === "0" || mode === "3" ? "select[name='prodMinimumOrderTypeOfNegotiate']" : mode === "2" ? "select[name='prodMinimumOrderTypeOfBase']" : "select[name='prodMinimumOrderTypeOfLadder']";
     addControlField(section, addField, "计量单位", root.querySelector(selector));
   }
 
@@ -826,7 +839,7 @@
       value: selected ? choiceText(selected) : "",
       valueState: getControlGroupValueState(controls),
       options: controls.map(choiceText),
-      active: controls.some((item) => !item.disabled && isVisible(item)),
+      active: controls.some((item) => !item.disabled && isVisible(item.closest("label") || item)),
       disabled: controls.every((item) => Boolean(item.disabled)),
       domLocator: getDomLocator(controls[0]),
       domScope: SECTION_ROOTS.specSku,
@@ -927,36 +940,62 @@
     return Array.isArray(value) ? value.some(hasExtractedValue) : String(value ?? "").trim().length > 0;
   }
 
-  function getControlValueState(control) {
-    if (!control) return "not_comparable";
+  function readControlSnapshot(control) {
+    if (!control) return null;
     const tagName = String(control.tagName || "").toUpperCase();
     const type = String(control.type || "").toLowerCase();
 
     if (tagName === "SELECT") {
-      const options = Array.from(control.options || []);
-      const explicitDefaults = options.flatMap((option, index) => option.defaultSelected ? [index] : []);
-      const defaultIndexes = explicitDefaults.length
-        ? explicitDefaults
-        : (!control.multiple && options.length ? [0] : []);
-      const selectedIndexes = options.flatMap((option, index) => option.selected ? [index] : []);
-      return JSON.stringify(selectedIndexes) === JSON.stringify(defaultIndexes)
-        ? "unchanged_from_initial"
-        : "changed_since_initial";
+      return {
+        kind: "select",
+        value: Array.from(control.options || [])
+          .filter((option) => option.selected)
+          .map((option) => String(option.value ?? ""))
+      };
     }
 
     if (type === "checkbox" || type === "radio") {
-      return Boolean(control.checked) === Boolean(control.defaultChecked)
-        ? "unchanged_from_initial"
-        : "changed_since_initial";
+      return { kind: "checked", value: Boolean(control.checked) };
     }
 
-    if ("defaultValue" in Object(control)) {
-      return String(control.value ?? "") === String(control.defaultValue ?? "")
-        ? "unchanged_from_initial"
-        : "changed_since_initial";
+    if (control.isContentEditable) {
+      return { kind: "text", value: String(control.textContent ?? "") };
     }
 
-    return "not_comparable";
+    if ("value" in Object(control)) {
+      return { kind: "value", value: String(control.value ?? "") };
+    }
+
+    return null;
+  }
+
+  function rememberControlBaseline(control) {
+    if (!control || (typeof control !== "object" && typeof control !== "function")) return null;
+    if (!controlInitialSnapshots.has(control)) {
+      controlInitialSnapshots.set(control, readControlSnapshot(control));
+    }
+    return controlInitialSnapshots.get(control);
+  }
+
+  function rememberChoiceGroupBaseline(control) {
+    if (!control) return;
+    const type = String(control.type || "").toLowerCase();
+    if (type === "radio" && control.name) {
+      const group = [...document.querySelectorAll(`input[type='radio'][name="${CSS.escape(control.name)}"]`)];
+      (group.length ? group : [control]).forEach(rememberControlBaseline);
+      return;
+    }
+    rememberControlBaseline(control);
+  }
+
+  function getControlValueState(control) {
+    if (!control) return "not_comparable";
+    const initial = rememberControlBaseline(control);
+    const current = readControlSnapshot(control);
+    if (!initial || !current || initial.kind !== current.kind) return "not_comparable";
+    return JSON.stringify(current.value) === JSON.stringify(initial.value)
+      ? "unchanged_from_initial"
+      : "changed_since_initial";
   }
 
   function getControlGroupValueState(controls) {
@@ -1692,16 +1731,30 @@
       "fob价格模式", "fob价格类型", "fobpricemode", "fobpricingmode",
       "价格模式", "价格类型", "定价方式", "pricingmode", "pricetype"
     ]);
-    return fobModeNames.has(value)
-      ? { fieldName: "FOB价格模式", section: "FOB价格设置" }
+    if (fobModeNames.has(value)) {
+      return { fieldName: "FOB价格模式", section: "FOB价格设置" };
+    }
+    const pricingStrategyNames = new Set([
+      "最小起订量设置", "moq策略", "moqstrategy", "pricingstrategy",
+      "minimumorderquantitystrategy"
+    ]);
+    return pricingStrategyNames.has(value)
+      ? { fieldName: "最小起订量设置", section: "FOB价格设置" }
       : null;
   }
 
-  function getFobPriceModeLabel(mode) {
+  function getFobPriceModeLabel(mode, root = null) {
+    if (String(mode) === "0" && root) {
+      const skuLabel = root.querySelector("span.J-sku-price-radio");
+      const fixedLabel = root.querySelector("span.J-fixed-price-radio");
+      if (skuLabel && isVisible(skuLabel)) return cleanText(skuLabel.textContent) || "按规格价格销售";
+      if (fixedLabel && isVisible(fixedLabel)) return cleanText(fixedLabel.textContent) || "一口价销售";
+    }
     return ({
       "0": "一口价/按规格价格销售",
       "1": "阶梯价销售",
-      "2": "区间价销售"
+      "2": "区间价销售",
+      "3": "可洽谈"
     })[String(mode)] || "";
   }
 
@@ -1721,7 +1774,7 @@
     if (/prodpacking|prodstandard|prodtrademark|prodorigin/.test(target)) {
       return { section: "产品属性", fieldOrigin: "mic_builtin_property" };
     }
-    if (/sku|ladder|reference/.test(target)) {
+    if (/sku|ladder|reference|negotiate/.test(target)) {
       return { section: "FOB价格设置" };
     }
 
@@ -2193,10 +2246,90 @@
       null;
   }
 
+  function normalizePricingStrategy(value) {
+    const text = normalize(value);
+    if (!text) return null;
+    if (text === "2" || /(单规格|single.?spec|single.?sku)/i.test(text)) return "2";
+    if (text === "3" || /(混批|mixed.?batch|multi.?batch)/i.test(text)) return "3";
+    return null;
+  }
+
+  async function fillPricingStrategy(root, rawValue, shouldApply, filled) {
+    const strategy = normalizePricingStrategy(rawValue);
+    if (!strategy) {
+      recordFillIssue("最小起订量设置", "MOQ_STRATEGY_UNRECOGNIZED", "无法识别最小起订量策略；请明确选择“单规格最小起订量”或“混批最小起订量”。", {
+        expected: "单规格最小起订量 / 混批最小起订量",
+        actual: rawValue
+      });
+      return false;
+    }
+
+    const control = root?.querySelector("input[name='pricingStrategy'][value='" + strategy + "']");
+    if (!control) {
+      recordFillIssue("最小起订量设置", "MOQ_STRATEGY_CONTROL_MISSING", "MIC 页面中找不到对应的最小起订量策略选项。", {
+        expected: strategy === "2" ? "单规格最小起订量" : "混批最小起订量"
+      });
+      return false;
+    }
+
+    if (shouldApply) {
+      const choice = control.closest("label") || control;
+      const available = await waitFor(() => !control.disabled && isVisible(choice), 1200);
+      if (!available) {
+        recordFillIssue("最小起订量设置", "MOQ_STRATEGY_NOT_ACTIVE", "最小起订量策略控件仍处于隐藏或不可用状态；插件没有擅自启用隐藏策略。请确认规格名称和规格值已成功填入。", {
+          expected: strategy === "2" ? "单规格最小起订量" : "混批最小起订量"
+        });
+        return false;
+      }
+
+      if (!control.checked) {
+        rememberChoiceGroupBaseline(control);
+        control.closest("label")?.click();
+        control.checked = true;
+        control.dispatchEvent(new Event("input", { bubbles: true }));
+        control.dispatchEvent(new Event("change", { bubbles: true }));
+        syncRadioGroupAttribute(control);
+      }
+      if (!control.checked) {
+        recordFillIssue("最小起订量设置", "MOQ_STRATEGY_SELECTION_FAILED", "MIC 页面未能选中指定的最小起订量策略。", {
+          expected: strategy === "2" ? "单规格最小起订量" : "混批最小起订量"
+        });
+        return false;
+      }
+    }
+
+    filled.push({
+      key: "最小起订量设置",
+      value: strategy === "2" ? "单规格最小起订量" : "混批最小起订量",
+      target: "input[name='pricingStrategy'][value='" + strategy + "']",
+      score: 120
+    });
+    return true;
+  }
+
   async function fillFixedPrice(get, shouldApply, filled) {
     const binding = await activateFobPriceMode("0", shouldApply);
     const section = binding?.section;
     if (!section) return;
+
+    const requestedStrategy = get("最小起订量设置", "MOQ策略", "MOQ Strategy", "Pricing Strategy", "Minimum Order Quantity Strategy");
+    if (requestedStrategy) {
+      const selected = await fillPricingStrategy(binding.root, requestedStrategy, shouldApply, filled);
+      if (!selected) return;
+    } else {
+      const requestedMode = normalize(get("FOB价格模式", "FOB价格类型", "价格模式", "价格类型", "定价方式"));
+      const explicitlySkuPricing = /(按规格|sku|spec)/i.test(requestedMode) && !/(一口价|fixed)/i.test(requestedMode);
+      const currentModeLabel = binding.root?.querySelector
+        ? getFobPriceModeLabel("0", binding.root)
+        : "";
+      const pageShowsSkuPricing = currentModeLabel === "按规格价格销售";
+      if ((explicitlySkuPricing || pageShowsSkuPricing) && getCheckedPricingStrategy(binding.root) === null) {
+        recordFillIssue("最小起订量设置", "MOQ_STRATEGY_REQUIRED", "选择“按规格价格销售”时，必须明确指定“单规格最小起订量”或“混批最小起订量”；插件不会自动猜测。", {
+          expected: "单规格最小起订量 / 混批最小起订量"
+        });
+        return;
+      }
+    }
 
     const values = getSkuPriceDefaults(get);
     const skuRows = getSkuPriceRows(section);
@@ -2225,16 +2358,7 @@
       filled.push({ key, value, target: selector, score: 110 });
     }
 
-    if (shouldApply) {
-      const pricingRadio = findSingleSpecMoqRadio(section);
-      if (pricingRadio && !pricingRadio.checked) {
-        enableFobControl(pricingRadio);
-        pricingRadio.click();
-        pricingRadio.dispatchEvent(new Event("change", { bubbles: true }));
-        syncRadioGroupAttribute(pricingRadio);
-      }
-      syncProdSkuHidden(binding.root, "0");
-    }
+    if (shouldApply) syncProdSkuHidden(binding.root, "0");
   }
 
   function getSkuPriceDefaults(get) {
@@ -2282,11 +2406,6 @@
     }
   }
 
-  function findSingleSpecMoqRadio(section) {
-    const radios = [...section.querySelectorAll("input[name='pricingStrategy']")];
-    return radios.find((radio) => normalize(getNearbyText(radio)).includes(normalize("单规格最小起订量"))) || radios[0] || null;
-  }
-
   // Guard only unambiguous name-equivalent native attributes.
   // Semantic overlap beyond these aliases remains an upstream AI review task.
   function canonicalMicAttributeName(value) {
@@ -2311,6 +2430,7 @@
       "规格名称", "规格管理名称", "规格值", "规格管理值", "规格最小起订量", "规格商品编码", "规格库存", "规格单价", "库存",
       "认证", "Certification", "功率", "Power", "发光颜色", "Emitting Color", "电压", "Voltage", "防护等级", "IP Rating",
       "规格", "商标", "原产地", "FOB价格模式", "FOB价格类型", "价格模式", "价格类型", "定价方式",
+      "最小起订量设置", "MOQ策略", "MOQ Strategy", "Pricing Strategy", "Minimum Order Quantity Strategy",
       "FOB Price Mode", "FOB Pricing Mode", "Pricing Mode", "Price Type",
       "价格区间1起订量", "价格区间1单价", "价格区间1库存", "价格区间2起订量",
       "价格区间2单价", "价格区间2库存", "价格区间3起订量", "价格区间3单价", "价格区间3库存",
@@ -2528,7 +2648,8 @@
   function getCurrentFobPriceMode() {
     const root = findSectionRoot("specSku") || document;
     const checked = root.querySelector("input[name='fobPriceType']:checked");
-    return checked?.value || null;
+    const value = String(checked?.value ?? "").trim();
+    return /^[0-3]$/.test(value) ? value : null;
   }
 
   function determineFobPriceMode(get, currentMode = null) {
@@ -2537,6 +2658,7 @@
 
     if (get("区间价最低价") || get("区间价最高价") || get("区间价最小起订量") || get("区间价库存")) return "2";
     if (get("价格区间1起订量") || get("价格区间1单价") || get("阶梯价1起订量") || get("阶梯价1单价")) return "1";
+    if (get("可洽谈最小起订量") || get("可洽谈库存")) return "3";
     if (get("规格最小起订量") || get("规格单价") || get("规格库存") || get("规格商品编码")) return "0";
     return null;
   }
@@ -2544,9 +2666,10 @@
   function normalizeFobPriceMode(value) {
     const text = normalize(value);
     if (!text) return null;
-    if (/(多规格|规格报价|sku|按规格|fixed|spec)/i.test(text)) return "0";
+    if (/(多规格|规格报价|sku|按规格|一口价|fixed|spec)/i.test(text)) return "0";
     if (/(阶梯|区间价格|ladder|tier)/i.test(text)) return "1";
-    if (/(参考|范围|价格区间|reference|range)/i.test(text)) return "2";
+    if (/(参考|范围|区间价|价格区间|reference|range)/i.test(text)) return "2";
+    if (/(可洽谈|洽谈|negotiat|negotiab)/i.test(text)) return "3";
     return null;
   }
 
@@ -2577,7 +2700,8 @@
   }
 
   function syncSkuModeHidden(root, data) {
-    data.pricingStrategy = getCheckedPricingStrategy(root) || data.pricingStrategy || 2;
+    const selectedStrategy = getCheckedPricingStrategy(root);
+    if (selectedStrategy !== null) data.pricingStrategy = selectedStrategy;
     const section = root.querySelector(".J-sku-price");
     if (!section) return;
 
@@ -2666,7 +2790,9 @@
   function getCheckedPricingStrategy(root) {
     const checked = root.querySelector(".J-sku-price input[name='pricingStrategy']:checked");
     const value = checked?.value;
-    return value === "" || value == null ? null : Number(value);
+    if (value === "" || value == null) return null;
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? numeric : null;
   }
 
   function copyInputValueToObject(row, target, prop, selector) {
@@ -2685,7 +2811,8 @@
     const bindings = {
       "0": { section: ".J-sku-price", unitWrap: ".J-unit-wrap-negotiate", radio: "input[name='fobPriceType'][value='0']" },
       "1": { section: ".J-ladder-price", unitWrap: ".J-unit-wrap-ladder", radio: "input[name='fobPriceType'][value='1']" },
-      "2": { section: ".J-reference-price", unitWrap: ".J-unit-wrap-reference", radio: "input[name='fobPriceType'][value='2']" }
+      "2": { section: ".J-reference-price", unitWrap: ".J-unit-wrap-reference", radio: "input[name='fobPriceType'][value='2']" },
+      "3": { section: ".J-negotiate-price", unitWrap: ".J-unit-wrap-negotiate", radio: "input[name='fobPriceType'][value='3']" }
     };
     const binding = bindings[mode];
     if (!binding) return null;
@@ -2695,6 +2822,7 @@
     if (!section) return null;
 
     if (shouldApply && radio) {
+      rememberChoiceGroupBaseline(radio);
       enableFobControl(radio);
       radio.closest("label")?.click();
       radio.checked = true;
@@ -2750,13 +2878,18 @@
       await fillLadderPrices(get, shouldApply, filled);
     } else if (mode === "2") {
       await fillReferencePrices(get, shouldApply, filled);
+    } else if (mode === "3") {
+      recordFillIssue("FOB价格模式", "FOB_NEGOTIATE_MODE_UNSUPPORTED", "MIC 页面提供“可洽谈”模式，但插件尚未实现该模式的隐藏价格数据同步；本次未切换模式，也未写入洽谈价格字段。", {
+        expected: "可洽谈"
+      });
+      return;
     }
 
     const root = findSectionRoot("specSku");
-    const modeControl = root?.querySelector("input[name='fobPriceType'][value='" + mode + "']");
+    const modeControl = root?.querySelector("input[name='fobPriceType'][value='" + mode + "']") || null;
     if (!modeControl) {
       recordFillIssue("FOB价格模式", "FOB_MODE_CONTROL_MISSING", "FOB 价格模式对应的 MIC 单选控件不存在。", {
-        expected: getFobPriceModeLabel(mode)
+        expected: getFobPriceModeLabel(mode, root)
       });
       return;
     }
@@ -2770,7 +2903,7 @@
     }
     filled.push({
       key: "FOB价格模式",
-      value: getFobPriceModeLabel(mode),
+      value: getFobPriceModeLabel(mode, root),
       target: "input[name='fobPriceType']",
       score: 120
     });
@@ -2809,6 +2942,7 @@
       "规格名称", "规格管理名称", "规格值", "规格管理值", "规格最小起订量", "规格商品编码", "规格库存", "规格单价", "库存",
       "认证", "Certification", "功率", "Power", "发光颜色", "Emitting Color", "电压", "Voltage", "防护等级", "IP Rating",
       "规格", "商标", "原产地", "FOB价格模式", "FOB价格类型", "价格模式", "价格类型", "定价方式",
+      "最小起订量设置", "MOQ策略", "MOQ Strategy", "Pricing Strategy", "Minimum Order Quantity Strategy",
       "FOB Price Mode", "FOB Pricing Mode", "Pricing Mode", "Price Type",
       "价格区间1起订量", "价格区间1单价", "价格区间1库存", "价格区间2起订量",
       "价格区间2单价", "价格区间2库存", "价格区间3起订量", "价格区间3单价", "价格区间3库存",
@@ -2865,6 +2999,7 @@
       recordFillIssue("支付方式", "OPTION_NOT_FOUND", `MIC 页面不存在这些付款方式：${unmatchedValues.join(", ")}`, { expected: value });
       return;
     }
+    if (shouldApply) boxes.forEach(rememberControlBaseline);
     for (const box of boxes) {
       const label = box.getAttribute("cz-html") || box.closest("label")?.textContent || "";
       const shouldCheck = values.some((item) => sameOptionExact(item, label));
@@ -2882,6 +3017,7 @@
     const root = findSectionRoot("sample");
     const control = root?.querySelector(`input[name='provideMode'][value='${yes ? "1" : "0"}']`);
     if (control) {
+      if (shouldApply) rememberChoiceGroupBaseline(control);
       if (shouldApply && !control.checked) control.click();
       if (shouldApply) syncRadioGroupAttribute(control);
       if (shouldApply && yes) enableSampleControls();
@@ -3045,6 +3181,7 @@
   async function fillCheckboxGroupOrOther(block, value, shouldApply = true, key = "") {
     const boxes = [...block.querySelectorAll("input[type='checkbox'][name='propertyValue'], input[type='checkbox']")];
     if (!boxes.length) return false;
+    if (shouldApply) boxes.forEach(rememberControlBaseline);
 
     const otherBox = boxes.find(isOtherChoiceControl) || null;
     const findOtherInput = () =>
@@ -3159,6 +3296,7 @@
     const selectOption = async (option) => {
       if (!option) return false;
       if (!shouldApply) return true;
+      rememberControlBaseline(select);
       triggerFieldFocus(select);
       select.value = option.value;
       syncSelectAttribute(select);
@@ -3353,6 +3491,7 @@
 
   function applyValue(control, value, key) {
     if (!control) return false;
+    rememberChoiceGroupBaseline(control);
     const type = (control.getAttribute("type") || "").toLowerCase();
     if (type === "checkbox" || type === "radio") {
       fillChoice(control, value);
@@ -3424,6 +3563,7 @@
   }
 
   function setNativeValue(control, value) {
+    rememberControlBaseline(control);
     const prototype = control instanceof HTMLTextAreaElement
       ? HTMLTextAreaElement.prototype
       : HTMLInputElement.prototype;
@@ -3440,6 +3580,7 @@
   }
 
   function fillSelect(select, value, key = "") {
+    rememberControlBaseline(select);
     const normalizedAliases = unitAliases(value).map(normalize);
     const option = [...select.options].find((item) => {
       const optionValues = [
@@ -3501,6 +3642,7 @@
   }
 
   function fillChoice(control, value) {
+    rememberChoiceGroupBaseline(control);
     triggerFieldFocus(control);
     const type = (control.getAttribute("type") || "").toLowerCase();
     const normalizedValue = normalize(value);
@@ -3516,6 +3658,7 @@
   }
 
   function syncCheckedAttribute(control, checked = control.checked) {
+    rememberControlBaseline(control);
     control.checked = checked;
     control.defaultChecked = checked;
     if (checked) control.setAttribute("checked", "checked");
@@ -3523,6 +3666,7 @@
   }
 
   function syncRadioGroupAttribute(control) {
+    rememberChoiceGroupBaseline(control);
     if ((control.getAttribute("type") || "").toLowerCase() !== "radio" || !control.name) {
       syncCheckedAttribute(control);
       return;

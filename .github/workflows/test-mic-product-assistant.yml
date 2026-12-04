@@ -62,3 +62,7 @@ jobs:
       - name: FOB pricing context regression
         working-directory: mic-product-assistant
         run: node tests/test-fob-pricing-context.cjs
+
+      - name: Live MIC DOM adaptation regression
+        working-directory: mic-product-assistant
+        run: node tests/test-live-dom-adaptation.cjs

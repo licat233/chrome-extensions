@@ -41,11 +41,17 @@ const addFobChoiceGroupField = new Function(
 )(isRequiredField, choiceText, isVisible, getDomLocator, getScopedDomIndex, SECTION_ROOTS, getControlGroupValueState);
 
 let currentRoot = null;
+const getFobPriceModeLabel = new Function(
+  "isVisible", "cleanText",
+  sliceBetween("  function getFobPriceModeLabel(", "\n  function resolveFilledFieldIdentity(") +
+    "\nreturn getFobPriceModeLabel;"
+)(element => Boolean(element.visible), value => String(value || "").trim());
+
 const extractFobPricing = new Function(
-  "findSectionRoot", "addFobControlField", "addFobChoiceGroupField", "getSkuPriceRows", "getControlGroupValueState",
+  "findSectionRoot", "addFobControlField", "addFobChoiceGroupField", "getSkuPriceRows", "getControlGroupValueState", "getFobPriceModeLabel",
   sliceBetween("  function extractFobPricing(", "\n  function extractUnit(") +
     "\nreturn extractFobPricing;"
-)(() => currentRoot, addFobControlField, addFobChoiceGroupField, root => root.rows, getControlGroupValueState);
+)(() => currentRoot, addFobControlField, addFobChoiceGroupField, root => root.rows, getControlGroupValueState, getFobPriceModeLabel);
 
 function input(name, value, options = {}) {
   return {
@@ -55,7 +61,7 @@ function input(name, value, options = {}) {
     checked: Boolean(options.checked),
     label: options.label || "",
     getAttribute: key => key === "maxlength" ? String(options.maxLength || 0) : null,
-    closest: () => ({}),
+    closest: () => ({ visible: Boolean(options.visible) }),
     getBoundingClientRect: () => ({
       width: options.visible ? 20 : 0,
       height: options.visible ? 20 : 0
@@ -93,6 +99,7 @@ function makeContext({ enabled = false, strategy = "" } = {}) {
   };
   currentRoot = {
     rows: [row],
+    querySelector: () => null,
     querySelectorAll: selector => {
       if (selector === "input[name='fobPriceType']") return [mode];
       if (selector === "input[name='pricingStrategy']") return strategyControls;
@@ -141,4 +148,225 @@ function testEnabledStrategyAndInputsExposeCurrentValues() {
 
 testInactiveDefaultsAreNotReportedAsActive();
 testEnabledStrategyAndInputsExposeCurrentValues();
-console.log("MIC_FOB_PRICING_CONTEXT_TEST=PASS");
+function testFillDoesNotChooseMOQStrategy() {
+  const fillFixedPrice = new Function(
+    "normalize", "activateFobPriceMode", "getSkuPriceDefaults", "getSkuPriceRows",
+    "fillSkuPriceRows", "syncProdSkuHidden", "enableFobControl", "applyValue",
+    sliceBetween("  async function fillFixedPrice(", "\n  function getSkuPriceDefaults(") +
+      "\nreturn fillFixedPrice;"
+  )(
+    value => String(value || "").toLowerCase().replace(/\s+/g, ""),
+    async () => ({ section: { querySelector: () => null }, root: {} }),
+    () => ({ minOrder: "", code: "", stock: "", price: "" }),
+    () => [],
+    () => {},
+    () => {},
+    () => {},
+    () => true
+  );
+  const filled = [];
+  return fillFixedPrice(() => "", true, filled).then(() => {
+    const fillSource = sliceBetween("  async function fillFixedPrice(", "\n  function getSkuPriceDefaults(");
+    assert.match(fillSource, /if \(requestedStrategy\)/,
+      "The MOQ strategy is filled only when an explicit strategy is supplied");
+    assert.doesNotMatch(fillSource, /pricingStrategy\s*=\s*[23]/,
+      "The plugin must not hard-code a default MOQ strategy");
+    assert.doesNotMatch(source, /function findSingleSpecMoqRadio/);
+  });
+}
+
+function testSkuHiddenDataDoesNotInventMOQStrategy() {
+  const sync = new Function(
+    "getCheckedPricingStrategy", "getSkuPriceRows", "copyInputValueToObject", "valueOf",
+    sliceBetween("  function syncSkuModeHidden(", "\n  function syncLadderModeHidden(") +
+      "\nreturn syncSkuModeHidden;"
+  )(() => null, () => [], () => {}, () => "");
+
+  const root = { querySelector: () => null };
+  const fresh = {};
+  sync(root, fresh);
+  assert.equal(Object.hasOwn(fresh, "pricingStrategy"), false, "No selected radio means no invented default strategy");
+
+  const existing = { pricingStrategy: 3 };
+  sync(root, existing);
+  assert.equal(existing.pricingStrategy, 3, "An existing hidden strategy is preserved when no radio is selected");
+
+  const explicitlySelected = {};
+  const syncSelected = new Function(
+    "getCheckedPricingStrategy", "getSkuPriceRows", "copyInputValueToObject", "valueOf",
+    sliceBetween("  function syncSkuModeHidden(", "\n  function syncLadderModeHidden(") +
+      "\nreturn syncSkuModeHidden;"
+  )(() => 2, () => [], () => {}, () => "");
+  syncSelected(root, explicitlySelected);
+  assert.equal(explicitlySelected.pricingStrategy, 2, "An explicitly selected strategy is preserved");
+}
+
+
+function testNegotiateModeFieldsAreExtracted() {
+  const modes = [
+    input("fobPriceType", "0", { checked: false, visible: true }),
+    input("fobPriceType", "1", { checked: false, visible: true }),
+    input("fobPriceType", "2", { checked: false, visible: true }),
+    input("fobPriceType", "3", { checked: true, visible: true })
+  ];
+  const moq = input("prodMinimumOrderOfNegotiate", "10", { visible: true, maxLength: 8 });
+  const stock = input("prodStockNewOfNegotiate", "500", { visible: true, maxLength: 9 });
+  currentRoot = {
+    rows: [],
+    querySelectorAll: selector => selector === "input[name='fobPriceType']" ? modes : [],
+    querySelector: selector => selector.includes("prodMinimumOrderOfNegotiate") ? moq
+      : selector.includes("prodStockNewOfNegotiate") ? stock : null
+  };
+  const section = { fields: [] };
+  extractFobPricing(section, (_target, field) => section.fields.push(field));
+  const mode = section.fields.find(field => field.fieldName === "FOB价格模式");
+  assert.equal(mode.value, "可洽谈");
+  assert.ok(mode.options.includes("可洽谈"));
+  assert.equal(section.fields.find(field => field.fieldName === "可洽谈最小起订量").value, "10");
+  assert.equal(section.fields.find(field => field.fieldName === "可洽谈库存").value, "500");
+}
+testNegotiateModeFieldsAreExtracted();
+
+function testFobModeUsesExplicitRadioValues() {
+  const getCurrent = new Function(
+    "findSectionRoot", "document",
+    sliceBetween("  function getCurrentFobPriceMode(", "\n  function determineFobPriceMode(") +
+      "\nreturn getCurrentFobPriceMode;"
+  )(() => ({
+    querySelector: () => ({ value: "2", checked: true })
+  }), {});
+  assert.equal(getCurrent(), "2", "MIC's explicit radio value must determine the selected price mode");
+
+  const missingValue = new Function(
+    "findSectionRoot", "document",
+    sliceBetween("  function getCurrentFobPriceMode(", "\n  function determineFobPriceMode(") +
+      "\nreturn getCurrentFobPriceMode;"
+  )(() => ({
+    querySelector: () => ({ value: "on", checked: true })
+  }), {});
+  assert.equal(missingValue(), null, "Missing or unknown radio values must not be inferred from DOM order");
+}
+
+function testModeZeroUsesTheVisibleMICLabel() {
+  const getLabel = new Function(
+    "isVisible", "cleanText",
+    sliceBetween("  function getFobPriceModeLabel(", "\n  function resolveFilledFieldIdentity(") +
+      "\nreturn getFobPriceModeLabel;"
+  )(
+    element => element.visible,
+    value => String(value || "").trim()
+  );
+  const fixed = { visible: true, textContent: "一口价销售" };
+  const sku = { visible: false, textContent: "按规格价格销售" };
+  assert.equal(getLabel("0", {
+    querySelector: selector => selector.includes("J-sku-price-radio") ? sku : fixed
+  }), "一口价销售");
+
+  fixed.visible = false;
+  sku.visible = true;
+  assert.equal(getLabel("0", {
+    querySelector: selector => selector.includes("J-sku-price-radio") ? sku : fixed
+  }), "按规格价格销售");
+}
+
+function testPricingStrategyNormalizationAndExplicitFill() {
+  const helperSource = sliceBetween("  function normalizePricingStrategy(", "\n  async function fillFixedPrice(");
+  const issues = [];
+  const events = [];
+  const strategyControls = {
+    "2": {
+      value: "2", checked: false, disabled: false, visible: true,
+      closest: () => ({ visible: true, click: () => events.push("label-click") }),
+      dispatchEvent: event => events.push(event.type)
+    },
+    "3": {
+      value: "3", checked: false, disabled: false, visible: true,
+      closest: () => ({ visible: true, click: () => events.push("label-click") }),
+      dispatchEvent: event => events.push(event.type)
+    }
+  };
+  const helper = new Function(
+    "normalize", "waitFor", "isVisible", "rememberChoiceGroupBaseline",
+    "syncRadioGroupAttribute", "recordFillIssue", "Event",
+    helperSource + "\nreturn { normalizePricingStrategy, fillPricingStrategy };"
+  )(
+    value => String(value || "").toLowerCase().replace(/\s+/g, ""),
+    async predicate => Boolean(predicate()),
+    element => Boolean(element.visible),
+    () => events.push("baseline"),
+    () => events.push("sync"),
+    (...args) => issues.push(args),
+    class FakeEvent { constructor(type) { this.type = type; } }
+  );
+
+  assert.equal(helper.normalizePricingStrategy("单规格最小起订量"), "2");
+  assert.equal(helper.normalizePricingStrategy("混批最小起订量"), "3");
+  assert.equal(helper.normalizePricingStrategy("2"), "2");
+  assert.equal(helper.normalizePricingStrategy("3"), "3");
+  assert.equal(helper.normalizePricingStrategy("自动选择"), null);
+
+  const root = {
+    querySelector: selector => selector.includes("value='2'") ? strategyControls["2"]
+      : selector.includes("value='3'") ? strategyControls["3"] : null
+  };
+  const filled = [];
+  return helper.fillPricingStrategy(root, "单规格最小起订量", true, filled).then(() => {
+    assert.equal(strategyControls["2"].checked, true);
+    assert.equal(strategyControls["3"].checked, false);
+    assert.deepEqual(filled, [{
+      key: "最小起订量设置",
+      value: "单规格最小起订量",
+      target: "input[name='pricingStrategy'][value='2']",
+      score: 120
+    }]);
+    assert.deepEqual(events, ["baseline", "label-click", "input", "change", "sync"]);
+    assert.equal(issues.length, 0);
+  });
+}
+
+function testNegotiateModeIsVisibleButNotSilentlyFilled() {
+  const getLabel = new Function(
+    sliceBetween("  function getFobPriceModeLabel(", "\n  function resolveFilledFieldIdentity(") +
+      "\nreturn getFobPriceModeLabel;"
+  )();
+  assert.equal(getLabel("3"), "可洽谈");
+
+  const normalizeMode = new Function(
+    "normalize",
+    sliceBetween("  function normalizeFobPriceMode(", "\n  function syncDirectSaleNum(") +
+      "\nreturn normalizeFobPriceMode;"
+  )(value => String(value || "").trim().toLowerCase());
+  assert.equal(normalizeMode("可洽谈"), "3");
+  assert.equal(normalizeMode("Negotiable"), "3");
+
+  const issues = [];
+  const fill = new Function(
+    "determineFobPriceMode", "fillFixedPrice", "fillLadderPrices", "fillReferencePrices",
+    "recordFillIssue", "findSectionRoot", "getFobPriceModeLabel", "getCurrentFobPriceMode",
+    sliceBetween("  async function fillFobPrices(", "\n  function fillUnit(") +
+      "\nreturn fillFobPrices;"
+  )(
+    () => null, async () => {}, async () => {}, async () => {},
+    (...args) => issues.push(args), () => null, getLabel, () => null
+  );
+  return fill(() => "", true, [], "3").then(() => {
+    assert.equal(issues.length, 1);
+    assert.equal(issues[0][1], "FOB_NEGOTIATE_MODE_UNSUPPORTED");
+    assert.match(issues[0][2], /隐藏价格数据同步/);
+  });
+}
+
+function testInvalidPricingStrategyValueIsIgnored() {
+  const getStrategy = new Function(
+    sliceBetween("  function getCheckedPricingStrategy(", "\n  function copyInputValueToObject(") +
+      "\nreturn getCheckedPricingStrategy;"
+  )();
+  assert.equal(getStrategy({ querySelector: () => ({ value: "on" }) }), null);
+  assert.equal(getStrategy({ querySelector: () => ({ value: "3" }) }), 3);
+}
+testFobModeUsesExplicitRadioValues();
+testModeZeroUsesTheVisibleMICLabel();
+testInvalidPricingStrategyValueIsIgnored();
+
+testSkuHiddenDataDoesNotInventMOQStrategy();
+Promise.all([testFillDoesNotChooseMOQStrategy(), testNegotiateModeIsVisibleButNotSilentlyFilled(), testPricingStrategyNormalizationAndExplicitFill()]).then(() => console.log("MIC_FOB_PRICING_CONTEXT_TEST=PASS")).catch(error => { console.error(error); process.exitCode = 1; });

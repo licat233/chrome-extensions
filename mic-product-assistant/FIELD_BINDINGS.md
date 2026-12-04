@@ -97,7 +97,7 @@
 - 不要重新加入全页面字段匹配。
 - 如果页面出现同名字段，优先通过 `data-anchor`、模块根节点、模式区域来缩小范围。
 - 如果字段属于标准属性，不要同时输出同义自定义属性。
-- FOB 价格区有 3 套互斥 DOM：`.J-sku-price`、`.J-ladder-price`、`.J-reference-price`。填价格前必须先激活对应模式，并同步隐藏的 `prodSku` 数据。
+- FOB 价格区有一口价/按规格价格（共用 `.J-sku-price`）、阶梯价（`.J-ladder-price`）、区间价（`.J-reference-price`）和可洽谈（`.J-negotiate-price`）四种模式。填价格前必须先激活对应模式，并同步隐藏的 `prodSku` 数据。
 
 
 ### Context 值状态与非空值统计（v0.3.13）
@@ -124,3 +124,13 @@
 - `mic-category-form-schema/v1` 不包含当前产品字段的 `value`，只保存可复用的表单结构。
 - 字段 `active` 与 `disabled` 均应从当前产品 Context 原样保留；`active` 表示采集时可见且未禁用，`disabled` 表示浏览器原生控件禁用状态。
 - 类别 Schema 的控件状态是采集时的页面状态快照，不应代替当前产品编辑页最新 Context；填充前仍须以当前页面 Context 为准。
+
+
+## v0.3.14｜实时规格与 FOB/MOQ
+
+- `fobPriceType` 的真实 radio value：0（一口价/按规格价格区域）、1（阶梯价）、2（区间价）、3（可洽谈）。
+- value 0 是同一个 radio，页面通过可见标签显示“一口价销售”或“按规格价格销售”；后端通过 `prodSku.pricingStrategy` 判断一口价/规格定价方式。
+- `pricingStrategy`：2=单规格最小起订量，3=混批最小起订量。只有 Bulk Fill 明确提供策略时才选择；控件在规格填入后仍不可见/不可用则报告异常，不得强行启用。
+- 不得因规格值数量或产品资料推断单规格/混批；不得默认写入 2。
+- 可洽谈模式的字段已可读取，但隐藏 `prodSku` 同步未完成真实回读验证，当前插件继续拒绝该模式写入。
+- 规格管理真实动态结构为 `.spec-group`，名称 `input[name="specName"]`，值 `input[name="specValue"]`，添加组和值分别使用 `.J-btn-addSpecGroup` 与 `.J-btn-addSpecValue`。

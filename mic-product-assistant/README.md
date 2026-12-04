@@ -36,7 +36,7 @@
 
 `select`、`radio`、`checkbox` 字段会包含 `options: [...]`。select/radio 只接受一个精确选项；checkbox 可多选。只有字段明确支持 Other 动态输入时，才允许用 `Other: 自定义值` 写入附加输入框。`产品展示` 和 `产品详情` 不参与一键提取。`运费信息` 中的 `运费模板` 会从当前页面提取为真实 select 字段及 options；默认选择“官方物流运费模板（默认推荐）”，选项不存在时不虚报成功。
 
-当前产品编辑 Context 的 contractVersion 为 1.5，类别 Schema 的 contractVersion 为 1.3。提取结果包含 capabilities，并为输入字段提供 maxLength、nameMaxLength 和 otherInputMaxLength（页面实际提供时）。另有 lengthMetadata 汇总 text/textarea 控件的 maxlength 属性覆盖情况，并列出未提供该属性的字段；缺少 maxlength 只表示当前 DOM 未暴露该属性，不代表 MIC 平台没有其他长度限制。 Context 使用 `summary.nonEmptyFieldCount` 统计所有非空值（包括页面默认值和占位值），并通过 `summary.valueStateCounts` 与字段级 `valueState` 区分 `unchanged_from_initial`、`changed_since_initial`、`placeholder`、`not_rendered`、`not_comparable`。这些状态只描述 DOM 初始值与当前值的关系，不证明某个值是人工填写、已保存或已获批准；不能把非空计数当成真实产品资料数量。重复控件会提供 domScope 与 domIndex，供 AI 精确识别板块内的字段位置。平台选项优先使用未损坏的可见文本；若所有来源仍包含 Unicode 替换字符（U+FFFD），Context warnings 会标记 FIELD_TEXT_ENCODING_REPLACEMENT，不能把损坏文本用于严格选项匹配。capabilities 描述单选中心词、关键词/亮点/FAQ、自定义属性、规格组、Other 动态输入和填充后回读校验等实际能力。ceiling 只描述插件能处理多少输入，不代表 MIC 平台当前允许/推荐填写多少。EAF Skill 必须按当前 MIC 运营规则决定业务数量，并按真实控件类型和字段长度生成文本。
+当前产品编辑 Context 的 contractVersion 为 1.6，类别 Schema 的 contractVersion 为 1.3。提取结果包含 capabilities，并为输入字段提供 maxLength、nameMaxLength 和 otherInputMaxLength（页面实际提供时）。另有 lengthMetadata 汇总 text/textarea 控件的 maxlength 属性覆盖情况，并列出未提供该属性的字段；缺少 maxlength 只表示当前 DOM 未暴露该属性，不代表 MIC 平台没有其他长度限制。 Context 使用 `summary.nonEmptyFieldCount` 统计所有非空值（包括页面默认值和占位值），并通过 `summary.valueStateCounts` 与字段级 `valueState` 区分 `unchanged_from_initial`、`changed_since_initial`、`placeholder`、`not_rendered`、`not_comparable`。这些状态只描述 DOM 初始值与当前值的关系，不证明某个值是人工填写、已保存或已获批准；不能把非空计数当成真实产品资料数量。重复控件会提供 domScope 与 domIndex，供 AI 精确识别板块内的字段位置。平台选项优先使用未损坏的可见文本；若所有来源仍包含 Unicode 替换字符（U+FFFD），Context warnings 会标记 FIELD_TEXT_ENCODING_REPLACEMENT，不能把损坏文本用于严格选项匹配。capabilities 描述单选中心词、关键词/亮点/FAQ、自定义属性、规格组、Other 动态输入和填充后回读校验等实际能力。ceiling 只描述插件能处理多少输入，不代表 MIC 平台当前允许/推荐填写多少。EAF Skill 必须按当前 MIC 运营规则决定业务数量，并按真实控件类型和字段长度生成文本。
 
 提取结果里的 `fieldName` 表示当前页面的具体表单槽位，`bulkFillFieldName` 表示生成回填文本时应使用的字段名。例如多个规格值槽位会提取为 `规格1值1`、`规格1值2`，但它们的 `bulkFillFieldName` 都是 `规格值`，AI 应生成 `规格值：A; B`。
 
@@ -210,3 +210,14 @@
 - 从产品编辑 Context 投影为类别 Schema 时，同步保留字段的 `disabled` 状态，避免隐藏/禁用控件的状态信息在转换过程中丢失。
 - 类别 Schema 仍会删除当前产品字段的 `value`；它只描述类别表单结构及采集时的控件状态，不作为当前产品事实来源。
 - 更新后重新加载 Chrome 扩展，并分别使用“提取当前产品”和“导出类别表单”验证两种 JSON。
+
+
+## 0.3.14｜实时规格与 FOB/MOQ 适配
+
+- Product Context contractVersion 升级至 1.6；控件初始状态使用独立快照基线，不再依赖可能被填充过程修改的 DOM 默认属性。
+- 规格管理适配实际生成的 `.spec-group`、`specName`、`specValue`、隐藏 ID 及添加规格组/规格值按钮；Bulk Fill 可先创建规格组，再按需添加规格值。
+- FOB `fobPriceType` 使用 MIC 明确的 value 0/1/2/3；value 0 根据页面当前可见标签区分“一口价销售”和“按规格价格销售”。
+- `pricingStrategy` 的真实 value 为 2（单规格最小起订量）与 3（混批最小起订量）。只有 Bulk Fill 明确提供策略且控件已显示、可用时才选择；不自动猜测、不创建默认值。
+- 明确要求按规格价格但缺少已选策略或明确策略时，报告 `MOQ_STRATEGY_REQUIRED`。
+- 可洽谈模式已支持读取，但隐藏 `prodSku` 同步尚未经过真实回读验证，写入继续 FAIL-CLOSED。
+- 新增正确实时 DOM 回归测试，覆盖规格组结构、FOB 枚举、MOQ 策略及 mode 0 动态标签。
