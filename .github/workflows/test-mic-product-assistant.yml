@@ -54,3 +54,11 @@ jobs:
       - name: Dynamic specification context regression
         working-directory: mic-product-assistant
         run: node tests/test-specification-context.cjs
+
+      - name: Context extraction quality regression
+        working-directory: mic-product-assistant
+        run: node tests/test-context-quality.cjs
+
+      - name: FOB pricing context regression
+        working-directory: mic-product-assistant
+        run: node tests/test-fob-pricing-context.cjs

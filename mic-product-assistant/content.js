@@ -186,6 +186,7 @@
         ...(field.nameLocator ? { nameLocator: field.nameLocator } : {}),
         ...(field.valueLocator ? { valueLocator: field.valueLocator } : {}),
         ...(typeof field.active === "boolean" ? { active: field.active } : {}),
+        ...(typeof field.disabled === "boolean" ? { disabled: field.disabled } : {}),
         ...(Number.isFinite(field.maxLength) && field.maxLength > 0 ? { maxLength: field.maxLength } : {}),
         ...(Number.isFinite(field.nameMaxLength) && field.nameMaxLength > 0 ? { nameMaxLength: field.nameMaxLength } : {}),
         ...(Number.isFinite(field.otherInputMaxLength) && field.otherInputMaxLength > 0 ? { otherInputMaxLength: field.otherInputMaxLength } : {})
@@ -253,7 +254,7 @@
 
     return {
       schema: "mic-product-edit-context/v1",
-      contractVersion: "1.3",
+      contractVersion: "1.4",
       purpose: "供 AI 理解当前 MIC 产品编辑页的可回填表单字段，并基于原值逐字段优化",
       extractedAt: new Date().toISOString(),
       page: { category },
@@ -657,6 +658,15 @@
       domLocator: "input[name='fobPriceType']"
     });
 
+    // The MOQ strategy is a separate radio group inside the SKU-price panel.
+    // It may exist in the DOM while the panel is hidden and its controls disabled.
+    // Preserve the selected value and expose the real control state instead of
+    // treating an inactive/default value as a confirmed commercial setting.
+    const pricingStrategyControls = [...root.querySelectorAll("input[name='pricingStrategy']")];
+    if (pricingStrategyControls.length) {
+      addFobChoiceGroupField(section, addField, "最小起订量设置", pricingStrategyControls);
+    }
+
     if (activeMode === "0") {
       const fixedRows = getSkuPriceRows(root);
       fixedRows.forEach((row, index) => {
@@ -665,17 +675,17 @@
           ["规格商品编码", "input[name='skuCode'], input[name='skuCode_one']"],
           ["规格库存", "input[name='skuStock'], input[name='skuStock_one']"],
           ["规格单价", "input[name='skuPrice'], input[name='skuPrice_one']"]
-        ].forEach(([name, selector]) => addControlField(section, addField, fixedRows.length > 1 ? `${name}${index + 1}` : name, row.querySelector(selector)));
+        ].forEach(([name, selector]) => addFobControlField(section, addField, fixedRows.length > 1 ? `${name}${index + 1}` : name, row.querySelector(selector)));
       });
       return;
     }
 
     if (activeMode === "1") {
       [...root.querySelectorAll("tr.J-ladder-item")].forEach((row, index) => {
-        addControlField(section, addField, `价格区间${index + 1}起订量`, row.querySelector("input.J-ladderMOQ"));
-        addControlField(section, addField, `价格区间${index + 1}单价`, row.querySelector("input.J-ladderprice"));
+        addFobControlField(section, addField, `价格区间${index + 1}起订量`, row.querySelector("input.J-ladderMOQ"));
+        addFobControlField(section, addField, `价格区间${index + 1}单价`, row.querySelector("input.J-ladderprice"));
       });
-      addControlField(section, addField, "库存", root.querySelector("input.J-ladderstock"));
+      addFobControlField(section, addField, "库存", root.querySelector("input.J-ladderstock"));
       return;
     }
 
@@ -685,7 +695,7 @@
         ["区间价最低价", "input.J-reference-price1"],
         ["区间价最高价", "input.J-reference-price2"],
         ["区间价库存", "input[name='prodStockNewOfBase']"]
-      ].forEach(([name, selector]) => addControlField(section, addField, name, root.querySelector(selector)));
+      ].forEach(([name, selector]) => addFobControlField(section, addField, name, root.querySelector(selector)));
     }
   }
 
@@ -782,6 +792,32 @@
       ...(Number.isFinite(maxLength) && maxLength > 0 ? { maxLength } : {}),
       domLocator: getDomLocator(control),
       ...extra
+    });
+  }
+
+  function addFobControlField(section, addField, fieldName, control) {
+    if (!control) return;
+    addControlField(section, addField, fieldName, control, {
+      active: !control.disabled && isVisible(control),
+      disabled: Boolean(control.disabled)
+    });
+  }
+
+  function addFobChoiceGroupField(section, addField, fieldName, controls) {
+    if (!controls.length) return;
+    const selected = controls.find((item) => item.checked);
+    addField(section, {
+      fieldName,
+      bulkFillFieldName: fieldName,
+      required: isRequiredField(controls[0].closest(".form-item")),
+      controlType: "radio-group",
+      value: selected ? choiceText(selected) : "",
+      options: controls.map(choiceText),
+      active: controls.some((item) => !item.disabled && isVisible(item)),
+      disabled: controls.every((item) => Boolean(item.disabled)),
+      domLocator: getDomLocator(controls[0]),
+      domScope: SECTION_ROOTS.specSku,
+      domIndex: getScopedDomIndex(SECTION_ROOTS.specSku, controls[0])
     });
   }
 
