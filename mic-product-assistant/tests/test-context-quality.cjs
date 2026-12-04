@@ -63,6 +63,46 @@ function testEncodingWarnings() {
   );
 }
 
+function testSelectLabelsUseVisibleTextOnly() {
+  const selectedOptionText = new Function(
+    "getPreferredOptionLabel",
+    sliceBetween("  function selectedOptionText(", "\n  function selectOptions(") +
+      "\nreturn selectedOptionText;"
+  )(getPreferredOptionLabel);
+  const selectOptions = new Function(
+    "getPreferredOptionLabel",
+    sliceBetween("  function selectOptions(", "\n  function uniqueOptions(") +
+      "\nreturn selectOptions;"
+  )(getPreferredOptionLabel);
+  const damaged = {
+    getAttribute: () => "400\uFFFD300 pixels",
+    textContent: "400×300 pixels",
+    value: "internal-option-17",
+    selected: true
+  };
+  const other = {
+    getAttribute: () => "Other",
+    textContent: "Other",
+    value: "-1",
+    selected: false
+  };
+  const select = { selectedOptions: [damaged], options: [damaged, other] };
+  assert.equal(selectedOptionText(select), "400×300 pixels");
+  assert.deepEqual(selectOptions(select), ["400×300 pixels", "Other"]);
+
+  const fullyDamaged = {
+    getAttribute: () => "400\uFFFD300 pixels",
+    textContent: "400\uFFFD300 pixels",
+    value: "internal-option-17",
+    selected: true
+  };
+  assert.equal(
+    selectedOptionText({ selectedOptions: [fullyDamaged], options: [fullyDamaged] }),
+    "400\uFFFD300 pixels",
+    "Internal option values must never replace a damaged visible label"
+  );
+}
+
 function testLengthMetadataCoverage() {
   const metadata = collectFieldLengthMetadata([
     {
@@ -97,21 +137,22 @@ function testRepeatedControlIdentity() {
     "\n  function extractProductAttributes("
   );
   assert.match(highlights, /domScope:\s*SECTION_ROOTS\.highlights/);
-  assert.match(highlights, /domIndex:\s*index/);
+  assert.match(highlights, /domIndex:\s*getScopedDomIndex\(SECTION_ROOTS\.highlights, control\)/);
 
   const faq = sliceBetween(
     "  function extractFaq(",
     "\n  function addControlField("
   );
   assert.match(faq, /domScope:\s*SECTION_ROOTS\.faq/);
-  assert.match(faq, /domIndex:\s*domIndex\+\+/);
+  assert.match(faq, /domIndex:\s*getScopedDomIndex\(SECTION_ROOTS\.faq, controls\[0\]\)/);
+  assert.match(faq, /domIndex:\s*getScopedDomIndex\(SECTION_ROOTS\.faq, controls\[1\]\)/);
 
   const delivery = sliceBetween(
     "  function extractDelivery(",
     "\n  function extractSample("
   );
   assert.match(delivery, /domScope:\s*SECTION_ROOTS\.sent/);
-  assert.match(delivery, /domIndex:\s*0/);
+  assert.match(delivery, /getScopedDomIndex\(SECTION_ROOTS\.sent, portControl\)/);
 
   const categorySchema = sliceBetween(
     "  function extractCategoryFormSchema(",
@@ -134,6 +175,7 @@ function testContractVersionsAndLengthExport() {
 function run() {
   testOptionLabelFallback();
   testEncodingWarnings();
+  testSelectLabelsUseVisibleTextOnly();
   testLengthMetadataCoverage();
   testRepeatedControlIdentity();
   testContractVersionsAndLengthExport();
