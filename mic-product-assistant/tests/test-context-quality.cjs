@@ -187,11 +187,95 @@ function testRepeatedControlIdentity() {
   assert.match(categorySchema, /lengthMetadata/);
 }
 
+function testCategorySchemaPreservesDisabledState() {
+  const extractCategoryFormSchema = new Function(
+    "extractProductEditContext",
+    "collectFieldLengthMetadata",
+    "getFieldEncodingWarning",
+    "extractPageCapabilities",
+    sliceBetween(
+      "  function extractCategoryFormSchema(",
+      "\n  function extractPageCapabilities("
+    ) + "\nreturn extractCategoryFormSchema;"
+  )(
+    () => ({
+      extractedAt: "2026-12-04T06:48:25.414Z",
+      page: { category: "Electronic Price Tag" },
+      capabilities: {},
+      sections: [{
+        name: "FOB价格设置",
+        fields: [
+          {
+            fieldName: "最小起订量设置",
+            bulkFillFieldName: "最小起订量设置",
+            fieldOrigin: "mic_builtin",
+            fieldType: "页面字段（MIC 默认）",
+            required: true,
+            controlType: "radio-group",
+            active: false,
+            disabled: true,
+            value: "混批最小起订量",
+            options: ["单规格最小起订量", "混批最小起订量"]
+          },
+          {
+            fieldName: "规格库存",
+            bulkFillFieldName: "规格库存",
+            fieldOrigin: "mic_builtin",
+            fieldType: "页面字段（MIC 默认）",
+            required: false,
+            controlType: "text",
+            active: true,
+            disabled: false,
+            value: "0",
+            maxLength: 9
+          },
+          {
+            fieldName: "FOB价格模式",
+            bulkFillFieldName: "FOB价格模式",
+            fieldOrigin: "mic_builtin",
+            fieldType: "页面字段（MIC 默认）",
+            required: false,
+            controlType: "radio-group",
+            value: "一口价/按规格价格销售"
+          },
+          {
+            fieldName: "当前产品自定义属性",
+            bulkFillFieldName: "当前产品自定义属性",
+            fieldOrigin: "user_added_custom_attribute",
+            fieldType: "自定义属性（手动添加）",
+            required: false,
+            controlType: "text",
+            value: "示例值"
+          }
+        ]
+      }]
+    }),
+    sections => ({ textControlCount: 0, maxLengthProvidedCount: 0, maxLengthNotProvidedCount: 0, maxLengthNotProvidedFields: [] }),
+    () => null,
+    () => ({})
+  );
+
+  const schema = extractCategoryFormSchema();
+  assert.equal(schema.schema, "mic-category-form-schema/v1");
+  assert.equal(schema.contractVersion, "1.3");
+  const fields = schema.sections.flatMap(section => section.fields);
+  const moq = fields.find(field => field.fieldName === "最小起订量设置");
+  const stock = fields.find(field => field.fieldName === "规格库存");
+  assert.equal(moq.active, false);
+  assert.equal(moq.disabled, true, "Category Schema must preserve disabled radio state");
+  assert.equal(stock.active, true);
+  assert.equal(stock.disabled, false, "Category Schema must preserve enabled input state");
+  assert.equal(Object.hasOwn(moq, "value"), false, "Category Schema must not retain product values");
+  assert.equal(Object.hasOwn(stock, "value"), false, "Category Schema must not retain product values");
+  assert.equal(fields.some(field => field.fieldName === "FOB价格模式"), false);
+  assert.equal(fields.some(field => field.fieldName === "当前产品自定义属性"), false);
+}
+
 function testContractVersionsAndLengthExport() {
   assert.ok(source.includes('schema: "mic-product-edit-context/v1"'));
   assert.ok(source.includes('schema: "mic-category-form-schema/v1"'));
   assert.ok(source.includes('contractVersion: "1.4"'));
-  assert.ok(source.includes('contractVersion: "1.2"'));
+  assert.ok(source.includes('contractVersion: "1.3"'));
   assert.match(source, /lengthMetadata,/);
   assert.match(source, /FIELD_TEXT_ENCODING_REPLACEMENT/);
   assert.match(source, /typeof field\.disabled === "boolean"/);
@@ -204,6 +288,7 @@ function run() {
   testScopedDomIndexHelper();
   testLengthMetadataCoverage();
   testRepeatedControlIdentity();
+  testCategorySchemaPreservesDisabledState();
   testContractVersionsAndLengthExport();
   console.log("MIC_CONTEXT_QUALITY_TEST=PASS");
 }
