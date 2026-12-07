@@ -335,7 +335,7 @@ function testNumericZeroIsAValidFobValue() {
     sliceBetween("  function determineFobPriceMode(", "\n  function normalizeFobPriceMode(") +
       "\nreturn determineFobPriceMode;"
   )(() => null, hasNonEmptyValue);
-  assert.equal(determineFobPriceMode(() => 0), "0");
+  assert.equal(determineFobPriceMode(key => key === "规格库存" ? 0 : ""), "0");
 }
 
 function testFillDoesNotChooseMOQStrategy() {
