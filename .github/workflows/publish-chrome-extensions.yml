@@ -140,6 +140,8 @@ jobs:
             - v0.3.14：确认 fobPriceType 0/1/2/3 与 pricingStrategy 2/3；mode 0 根据可见标签区分一口价/按规格价格
             - v0.3.14：只有明确提供 MOQ 策略时才选择单规格/混批；不再自动选择或写入默认策略
             - v0.3.14：可洽谈模式可读取，但隐藏 prodSku 同步未验证前不执行填充
+            - v0.3.15：产品名称填充后主动触发 blur，每 500ms 使用 setTimeout 检查中心词候选，精确匹配后立即清除定时器
+            - v0.3.15：修复 customProperties 板块根节点与 customProp 自定义属性行误判，恢复运输包装、规格、商标、原产地的回读定位
           - **MIC Course Video Link Downloader v__VIDEO_VERSION__**
           
           ## 安装
