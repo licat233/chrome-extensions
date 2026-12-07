@@ -33,27 +33,27 @@ const collectFieldLengthMetadata = new Function(
 
 function testOptionLabelFallback() {
   assert.equal(
-    getPreferredOptionLabel(["400\\uFFFD300 pixels", "400×300 pixels"], "Resolution"),
+    getPreferredOptionLabel(["400\uFFFD300 pixels", "400×300 pixels"], "Resolution"),
     "400×300 pixels",
     "A clean visible label must replace a corrupted cz-html value"
   );
   assert.equal(getPreferredOptionLabel(["Other", "Other"]), "Other");
   assert.equal(
-    getPreferredOptionLabel(["400\\uFFFD300 pixels"]),
-    "400\\uFFFD300 pixels",
+    getPreferredOptionLabel(["400\uFFFD300 pixels"]),
+    "400\uFFFD300 pixels",
     "Unknown fields must preserve damaged source labels rather than guess"
   );
   assert.equal(
-    getPreferredOptionLabel(["400\\uFFFD300 pixels"], "Resolution"),
+    getPreferredOptionLabel(["400\uFFFD300 pixels"], "Resolution"),
     "400 × 300 pixels"
   );
   assert.equal(
-    getPreferredOptionLabel(["250\\uFFFD122 pixels"], "分辨率"),
+    getPreferredOptionLabel(["250\uFFFD122 pixels"], "分辨率"),
     "250 × 122 pixels"
   );
   assert.equal(
-    getPreferredOptionLabel(["Model\\uFFFDA"], "Model"),
-    "Model\\uFFFDA",
+    getPreferredOptionLabel(["Model\uFFFDA"], "Model"),
+    "Model\uFFFDA",
     "The repair must not rewrite replacement characters in unrelated fields"
   );
 }
@@ -62,7 +62,7 @@ function testEncodingWarnings() {
   const warning = getFieldEncodingWarning("产品属性", {
     fieldName: "分辨率",
     value: "Other: 250 x 128 pixels",
-    options: ["400\\uFFFD300 pixels", "Other"]
+    options: ["400\uFFFD300 pixels", "Other"]
   });
   assert.equal(warning.code, "FIELD_TEXT_ENCODING_REPLACEMENT");
   assert.equal(warning.section, "产品属性");
@@ -104,8 +104,8 @@ function testSelectLabelsUseVisibleTextOnly() {
       "\nreturn selectOptions;"
   )(getPreferredOptionLabel);
   const damaged = {
-    getAttribute: name => name === "cz-html" ? "400\\uFFFD300 pixels" : null,
-    textContent: "400\\uFFFD300 pixels",
+    getAttribute: name => name === "cz-html" ? "400\uFFFD300 pixels" : null,
+    textContent: "400\uFFFD300 pixels",
     value: "internal-option-17",
     selected: true
   };
@@ -127,7 +127,7 @@ function testSelectLabelsUseVisibleTextOnly() {
     normalization: "numeric-resolution-separator-to-multiplication-sign"
   }]);
 
-  assert.equal(selectedOptionText(select, "Product Model"), "400\\uFFFD300 pixels");
+  assert.equal(selectedOptionText(select, "Product Model"), "400\uFFFD300 pixels");
 }
 
 function testActualSelectMatchingUsesNormalizedResolutionLabel() {
@@ -139,19 +139,19 @@ function testActualSelectMatchingUsesNormalizedResolutionLabel() {
   )(
     normalizeOptionLabelForField,
     (value, label) => {
-      const normalize = input => String(input ?? "").replace(/\\s+/g, " ").trim().toLowerCase().replace(/×/g, "x");
+      const normalize = input => String(input ?? "").replace(/\s+/g, " ").trim().toLowerCase().replace(/×/g, "x");
       return Boolean(normalize(value) && normalize(value) === normalize(label));
     }
   );
   const option = {
     value: "vTCtmEcGaSiX",
-    textContent: "400\\uFFFD300 pixels",
-    getAttribute: name => name === "cz-html" ? "400\\uFFFD300 pixels" : null
+    textContent: "400\uFFFD300 pixels",
+    getAttribute: name => name === "cz-html" ? "400\uFFFD300 pixels" : null
   };
   const secondOption = {
     value: "eTsfxSkjrvIK",
-    textContent: "250\\uFFFD122 pixels",
-    getAttribute: name => name === "cz-html" ? "250\\uFFFD122 pixels" : null
+    textContent: "250\uFFFD122 pixels",
+    getAttribute: name => name === "cz-html" ? "250\uFFFD122 pixels" : null
   };
 
   assert.equal(matchesSelectOptionLabel("400 x 300 pixels", option, "分辨率"), true);
@@ -159,7 +159,7 @@ function testActualSelectMatchingUsesNormalizedResolutionLabel() {
   assert.equal(matchesSelectOptionLabel("400 x 300 pixels", option, "Product Model"), false);
 
   const fillSource = sliceBetween("  async function fillSelectOrOther(", "\n  function matchesSelectOptionLabel(");
-  assert.match(fillSource, /matchesSelectOptionLabel\\(rawValue, item, key\\)/);
+  assert.match(fillSource, /matchesSelectOptionLabel\(rawValue, item, key\)/);
 }
 
 function testScopedDomIndexHelper() {
@@ -418,9 +418,9 @@ function testContractVersionsAndLengthExport() {
   assert.ok(source.includes('contractVersion: "1.3"'));
   assert.match(source, /lengthMetadata,/);
   assert.match(source, /FIELD_TEXT_ENCODING_REPLACEMENT/);
-  assert.match(source, /selectOptions\\(select, optionLabelContext\\)/);
-  assert.match(source, /selectedOptionText\\(select, optionLabelContext\\)/);
-  assert.match(source, /getOptionLabelRepairs\\(select, optionLabelContext\\)/);
+  assert.ok(source.includes("selectOptions(select, optionLabelContext)"));
+  assert.ok(source.includes("selectedOptionText(select, optionLabelContext)"));
+  assert.ok(source.includes("getOptionLabelRepairs(select, optionLabelContext)"));
   assert.match(source, /optionLabelRepairs/);
   assert.match(source, /typeof field\.disabled === "boolean"/);
   assert.match(source, /valueStateSemantics:/);
