@@ -1807,6 +1807,10 @@
     );
   }
 
+  function hasNonEmptyValue(value) {
+    return value !== null && value !== undefined && String(value).trim() !== "";
+  }
+
   function makeEntryGetter(entries, sectionName = "") {
     const expectedSection = sectionName ? normalizeBulkSection(sectionName) : "";
     const scopedEntries = (entries || []).filter((entry) =>
@@ -1839,7 +1843,7 @@
     return (...keys) => {
       for (const key of keys) {
         const value = resolve(key);
-        if (value) return value;
+        if (hasNonEmptyValue(value)) return value;
       }
       return "";
     };
@@ -1854,7 +1858,7 @@
     return (...keys) => {
       for (const key of keys) {
         const exact = byKey.get(normalize(key));
-        if (exact) return exact;
+        if (hasNonEmptyValue(exact)) return exact;
       }
       return "";
     };
@@ -2347,8 +2351,11 @@
     }
 
     const values = getSkuPriceDefaults(get);
-    const skuRows = getSkuPriceRows(section);
 
+    // Use the same FOB root as Context extraction. On MIC's live edit form,
+    // SKU rows are not guaranteed to be descendants of the visual .J-sku-price
+    // wrapper even though the wrapper itself exists.
+    const skuRows = getSkuPriceRows(binding.root);
     if (skuRows.length) {
       fillSkuPriceRows(skuRows, values, shouldApply, filled);
       if (shouldApply) syncProdSkuHidden(binding.root, "0");
@@ -2356,21 +2363,27 @@
     }
 
     const fields = [
-      ["规格最小起订量", "input[name='skuMinOrder_one'], input[name='skuMinOrder'], .J-sku-MOQ"],
-      ["规格商品编码", "input[name='skuCode_one'], input[name='skuCode']"],
-      ["规格库存", "input[name='skuStock_one'], input[name='skuStock']"],
-      ["规格单价", "input[name='skuPrice_one'], input[name='skuPrice']"]
+      { key: "规格最小起订量", value: values.minOrder, selector: "input[name='skuMinOrder_one'], input[name='skuMinOrder'], .J-sku-MOQ", label: "skuMinOrder" },
+      { key: "规格商品编码", value: values.code, selector: "input[name='skuCode_one'], input[name='skuCode']", label: "skuCode" },
+      { key: "规格库存", value: values.stock, selector: "input[name='skuStock_one'], input[name='skuStock']", label: "skuStock" },
+      { key: "规格单价", value: values.price, selector: "input[name='skuPrice_one'], input[name='skuPrice']", label: "skuPrice" }
     ];
 
-    for (const [key, selector] of fields) {
-      const value = get(key);
-      const control = section.querySelector(selector);
-      if (!value || !control) continue;
+    for (const field of fields) {
+      if (!hasNonEmptyValue(field.value)) continue;
+      const control = binding.root?.querySelector?.(field.selector) || section.querySelector(field.selector);
+      if (!control) {
+        recordFillIssue(field.key, "FOB_FIELD_CONTROL_MISSING", "已提供 FOB 规格字段值，但在当前 MIC 价格区域中找不到对应输入控件。", {
+          expected: String(field.value),
+          target: field.selector
+        });
+        continue;
+      }
       if (shouldApply) {
         enableFobControl(control);
-        applyValue(control, value, key);
+        if (!applyValue(control, field.value, field.key)) continue;
       }
-      filled.push({ key, value, target: selector, score: 110 });
+      filled.push({ key: field.key, value: String(field.value), target: field.selector, score: 110 });
     }
 
     if (shouldApply) syncProdSkuHidden(binding.root, "0");
@@ -2404,19 +2417,32 @@
     ];
 
     for (const field of fields) {
-      if (!field.value) continue;
+      // Numeric 0 is a valid value (not an empty field), especially for stock.
+      if (!hasNonEmptyValue(field.value)) continue;
       let count = 0;
+      let missingCount = 0;
       for (const row of rows) {
         const control = row.querySelector(field.selector);
-        if (!control) continue;
+        if (!control) {
+          missingCount += 1;
+          continue;
+        }
         if (shouldApply) {
           enableFobControl(control);
-          applyValue(control, field.value, field.key);
+          if (!applyValue(control, field.value, field.key)) continue;
         }
         count += 1;
       }
+      if (missingCount) {
+        recordFillIssue(field.key, "FOB_FIELD_CONTROL_MISSING", "已提供 FOB 规格字段值，但部分规格行缺少对应输入控件。", {
+          expected: String(field.value),
+          missingRows: missingCount,
+          totalRows: rows.length,
+          target: field.label
+        });
+      }
       if (count) {
-        filled.push({ key: field.key, value: field.value, target: `${field.label} x ${count}`, score: 120 });
+        filled.push({ key: field.key, value: String(field.value), target: `${field.label} x ${count}`, score: 120 });
       }
     }
   }
@@ -2671,10 +2697,10 @@
     const explicitMode = normalizeFobPriceMode(get("FOB价格模式", "FOB价格类型", "价格模式", "价格类型", "定价方式"));
     if (explicitMode) return explicitMode;
 
-    if (get("区间价最低价") || get("区间价最高价") || get("区间价最小起订量") || get("区间价库存")) return "2";
-    if (get("价格区间1起订量") || get("价格区间1单价") || get("阶梯价1起订量") || get("阶梯价1单价")) return "1";
-    if (get("可洽谈最小起订量") || get("可洽谈库存")) return "3";
-    if (get("规格最小起订量") || get("规格单价") || get("规格库存") || get("规格商品编码")) return "0";
+    if (["区间价最低价", "区间价最高价", "区间价最小起订量", "区间价库存"].some(key => hasNonEmptyValue(get(key)))) return "2";
+    if (["价格区间1起订量", "价格区间1单价", "阶梯价1起订量", "阶梯价1单价"].some(key => hasNonEmptyValue(get(key)))) return "1";
+    if (["可洽谈最小起订量", "可洽谈库存"].some(key => hasNonEmptyValue(get(key)))) return "3";
+    if (["规格最小起订量", "规格单价", "规格库存", "规格商品编码"].some(key => hasNonEmptyValue(get(key)))) return "0";
     return null;
   }
 
@@ -2717,10 +2743,11 @@
   function syncSkuModeHidden(root, data) {
     const selectedStrategy = getCheckedPricingStrategy(root);
     if (selectedStrategy !== null) data.pricingStrategy = selectedStrategy;
-    const section = root.querySelector(".J-sku-price");
-    if (!section) return;
 
-    const rows = getSkuPriceRows(section);
+    // Context extraction locates SKU rows from the FOB section root. Keep hidden
+    // prodSku synchronization on the same root instead of assuming rows live
+    // inside the visual .J-sku-price wrapper.
+    const rows = getSkuPriceRows(root);
     if (!Array.isArray(data.skus) || !rows.length) return;
 
     rows.forEach((row, index) => {

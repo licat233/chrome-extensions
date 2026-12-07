@@ -148,6 +148,196 @@ function testEnabledStrategyAndInputsExposeCurrentValues() {
 
 testInactiveDefaultsAreNotReportedAsActive();
 testEnabledStrategyAndInputsExposeCurrentValues();
+
+function testFixedSkuFieldsFillFromFobRootAndKeepZero() {
+  const input = (name, value = "") => ({
+    name, value, disabled: true,
+    removeAttribute(name) { if (name === "disabled") this.disabled = false; }
+  });
+  const controls = {
+    minOrder: input("skuMinOrder", ""),
+    code: input("skuCode", ""),
+    stock: input("skuStock", ""),
+    price: input("skuPrice", "")
+  };
+  const row = {
+    querySelector(selector) {
+      if (selector.includes("skuMinOrder")) return controls.minOrder;
+      if (selector.includes("skuCode")) return controls.code;
+      if (selector.includes("skuStock")) return controls.stock;
+      if (selector.includes("skuPrice")) return controls.price;
+      return null;
+    }
+  };
+  // The Context extractor sees the row under the FOB root, not under the
+  // visual .J-sku-price wrapper. This reproduces the live DOM scope mismatch.
+  const visualSection = {
+    querySelectorAll: () => [],
+    querySelector: () => null
+  };
+  const root = {
+    querySelector(selector) {
+      return selector === ".J-sku-price" ? visualSection : null;
+    },
+    querySelectorAll(selector) {
+      return selector === ".sku-info-table-body tbody tr" ? [row] : [];
+    }
+  };
+  const normalize = value => String(value ?? "").toLowerCase().replace(/\s+/g, "");
+  const hasNonEmptyValue = value => value !== null && value !== undefined && String(value).trim() !== "";
+  const getSkuPriceRows = new Function(
+    sliceBetween("  function getSkuPriceRows(", "\n  function fillSkuPriceRows(") +
+      "\nreturn getSkuPriceRows;"
+  )();
+  const getSkuPriceDefaults = new Function(
+    sliceBetween("  function getSkuPriceDefaults(", "\n  function getSkuPriceRows(") +
+      "\nreturn getSkuPriceDefaults;"
+  )();
+  const issues = [];
+  const fillSkuPriceRows = new Function(
+    "hasNonEmptyValue", "enableFobControl", "applyValue", "recordFillIssue",
+    sliceBetween("  function fillSkuPriceRows(", "\n  // Guard only unambiguous name-equivalent native attributes.") +
+      "\nreturn fillSkuPriceRows;"
+  )(
+    hasNonEmptyValue,
+    control => { control.disabled = false; },
+    (control, value) => { control.value = String(value); return true; },
+    (...args) => issues.push(args)
+  );
+  const syncCalls = [];
+  const fillFixedPrice = new Function(
+    "normalize", "activateFobPriceMode", "getSkuPriceDefaults", "getSkuPriceRows",
+    "fillSkuPriceRows", "syncProdSkuHidden", "enableFobControl", "applyValue",
+    "getCheckedPricingStrategy", "fillPricingStrategy", "recordFillIssue",
+    "getFobPriceModeLabel", "getCurrentFobPriceMode", "hasNonEmptyValue",
+    sliceBetween("  async function fillFixedPrice(", "\n  function getSkuPriceDefaults(") +
+      "\nreturn fillFixedPrice;"
+  )(
+    normalize,
+    async () => ({ root, section: visualSection }),
+    getSkuPriceDefaults,
+    getSkuPriceRows,
+    fillSkuPriceRows,
+    (target, mode) => syncCalls.push({ target, mode }),
+    control => { control.disabled = false; },
+    (control, value) => { control.value = String(value); return true; },
+    () => 2,
+    async () => true,
+    (...args) => issues.push(args),
+    () => "按规格价格销售",
+    () => "0",
+    hasNonEmptyValue
+  );
+
+  const values = {
+    "FOB价格模式": "按规格价格销售",
+    "规格最小起订量": "20",
+    "规格商品编码": "CP010125",
+    "规格库存": 0,
+    "规格单价": "2.85"
+  };
+  const get = (...keys) => {
+    for (const key of keys) {
+      if (Object.hasOwn(values, key)) return values[key];
+    }
+    return "";
+  };
+  const filled = [];
+  return fillFixedPrice(get, true, filled).then(() => {
+    assert.equal(controls.minOrder.value, "20");
+    assert.equal(controls.code.value, "CP010125");
+    assert.equal(controls.stock.value, "0", "Numeric zero stock must be written, not skipped as falsy");
+    assert.equal(controls.price.value, "2.85");
+    assert.deepEqual(filled.map(item => item.key), [
+      "规格最小起订量", "规格商品编码", "规格库存", "规格单价"
+    ]);
+    assert.equal(syncCalls.length, 1);
+    assert.equal(syncCalls[0].target, root);
+    assert.equal(syncCalls[0].mode, "0");
+    assert.equal(issues.length, 0);
+  });
+}
+
+function testSkuHiddenDataSyncUsesTheSameFobRoot() {
+  const controls = {
+    minOrder: { value: "20" },
+    code: { value: "CP010125" },
+    stock: { value: "0" },
+    price: { value: "2.85" }
+  };
+  const row = {
+    querySelector(selector) {
+      if (selector.includes("skuMinOrder")) return controls.minOrder;
+      if (selector.includes("skuCode")) return controls.code;
+      if (selector.includes("skuStock")) return controls.stock;
+      if (selector.includes("skuPrice")) return controls.price;
+      return null;
+    }
+  };
+  const visualSection = { querySelectorAll: () => [] };
+  const root = {
+    querySelector(selector) {
+      return selector === ".J-sku-price" ? visualSection : null;
+    },
+    querySelectorAll(selector) {
+      return selector === ".sku-info-table-body tbody tr" ? [row] : [];
+    }
+  };
+  const getSkuPriceRows = new Function(
+    sliceBetween("  function getSkuPriceRows(", "\n  function fillSkuPriceRows(") +
+      "\nreturn getSkuPriceRows;"
+  )();
+  const valueOf = control => control?.value?.trim?.() || "";
+  const copyInputValueToObject = new Function(
+    "valueOf",
+    sliceBetween("  function copyInputValueToObject(", "\n  function valueOf(") +
+      "\nreturn copyInputValueToObject;"
+  )(valueOf);
+  const syncSkuModeHidden = new Function(
+    "getCheckedPricingStrategy", "getSkuPriceRows", "copyInputValueToObject",
+    sliceBetween("  function syncSkuModeHidden(", "\n  function syncLadderModeHidden(") +
+      "\nreturn syncSkuModeHidden;"
+  )(() => 2, getSkuPriceRows, copyInputValueToObject);
+
+  const data = { skus: [{}] };
+  syncSkuModeHidden(root, data);
+  assert.equal(data.pricingStrategy, 2);
+  assert.deepEqual(data.skus[0], {
+    skuMinOrder: "20",
+    skuCode: "CP010125",
+    skuStock: "0",
+    skuPrice: "2.85"
+  });
+}
+
+function testNumericZeroIsAValidFobValue() {
+  const hasNonEmptyValue = new Function(
+    sliceBetween("  function hasNonEmptyValue(", "\n  function makeEntryGetter(") +
+      "\nreturn hasNonEmptyValue;"
+  )();
+  const makeEntryGetter = new Function(
+    "normalize", "normalizeBulkSection", "getAliases", "hasNonEmptyValue",
+    sliceBetween("  function makeEntryGetter(", "\n  function makeExactEntryGetter(") +
+      "\nreturn makeEntryGetter;"
+  )(
+    value => String(value ?? "").toLowerCase().replace(/\s+/g, ""),
+    value => String(value ?? "").toLowerCase().replace(/\s+/g, ""),
+    key => [key],
+    hasNonEmptyValue
+  );
+  const get = makeEntryGetter([
+    { section: "FOB价格设置", key: "规格库存", value: 0 }
+  ], "FOB价格设置");
+  assert.equal(get("规格库存"), 0);
+
+  const determineFobPriceMode = new Function(
+    "normalizeFobPriceMode", "hasNonEmptyValue",
+    sliceBetween("  function determineFobPriceMode(", "\n  function normalizeFobPriceMode(") +
+      "\nreturn determineFobPriceMode;"
+  )(() => null, hasNonEmptyValue);
+  assert.equal(determineFobPriceMode(() => 0), "0");
+}
+
 function testFillDoesNotChooseMOQStrategy() {
   const fillFixedPrice = new Function(
     "normalize", "activateFobPriceMode", "getSkuPriceDefaults", "getSkuPriceRows",
@@ -369,4 +559,11 @@ testModeZeroUsesTheVisibleMICLabel();
 testInvalidPricingStrategyValueIsIgnored();
 
 testSkuHiddenDataDoesNotInventMOQStrategy();
-Promise.all([testFillDoesNotChooseMOQStrategy(), testNegotiateModeIsVisibleButNotSilentlyFilled(), testPricingStrategyNormalizationAndExplicitFill()]).then(() => console.log("MIC_FOB_PRICING_CONTEXT_TEST=PASS")).catch(error => { console.error(error); process.exitCode = 1; });
+Promise.all([
+  testFillDoesNotChooseMOQStrategy(),
+  testNegotiateModeIsVisibleButNotSilentlyFilled(),
+  testPricingStrategyNormalizationAndExplicitFill(),
+  testFixedSkuFieldsFillFromFobRootAndKeepZero(),
+  testSkuHiddenDataSyncUsesTheSameFobRoot(),
+  Promise.resolve().then(testNumericZeroIsAValidFobValue)
+]).then(() => console.log("MIC_FOB_PRICING_CONTEXT_TEST=PASS")).catch(error => { console.error(error); process.exitCode = 1; });
