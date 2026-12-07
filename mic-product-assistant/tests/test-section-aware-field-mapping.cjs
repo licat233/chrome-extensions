@@ -54,12 +54,18 @@ const getCustomPropertyEntries = new Function(
   sliceBetween("  function getCustomPropertyEntries(", "\n  function makeEntryGetter(") + "\nreturn getCustomPropertyEntries;"
 )(normalizeBulkSection, shouldUseCustomProperty);
 
+const hasNonEmptyValue = new Function(
+  sliceBetween("  function hasNonEmptyValue(", "\n  function makeEntryGetter(") +
+    "\nreturn hasNonEmptyValue;"
+)();
+
 const makeEntryGetter = new Function(
   "normalize",
   "getAliases",
   "normalizeBulkSection",
+  "hasNonEmptyValue",
   sliceBetween("  function makeEntryGetter(", "\n  function makeExactEntryGetter(") + "\nreturn makeEntryGetter;"
-)(normalize, getAliases, normalizeBulkSection);
+)(normalize, getAliases, normalizeBulkSection, hasNonEmptyValue);
 
 const wasDirectlyFilled = new Function(
   "normalize",
