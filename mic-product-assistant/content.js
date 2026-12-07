@@ -182,6 +182,7 @@
         value: field.value ?? "",
         ...(typeof field.valueState === "string" ? { valueState: field.valueState } : {}),
         ...(options.length ? { options } : {}),
+        ...(Array.isArray(field.optionLabelRepairs) && field.optionLabelRepairs.length ? { optionLabelRepairs: field.optionLabelRepairs } : {}),
         ...(typeof field.otherInputSupported === "boolean" ? { otherInputSupported: field.otherInputSupported } : {}),
         ...(field.otherInputLocator ? { otherInputLocator: field.otherInputLocator } : {}),
         ...(field.domLocator ? { domLocator: field.domLocator } : {}),
@@ -320,6 +321,7 @@
             ...(typeof field.active === "boolean" ? { active: field.active } : {}),
             ...(typeof field.disabled === "boolean" ? { disabled: field.disabled } : {}),
             ...(field.options?.length ? { options: field.options } : {}),
+            ...(field.optionLabelRepairs?.length ? { optionLabelRepairs: field.optionLabelRepairs } : {}),
             ...(typeof field.otherInputSupported === "boolean" ? { otherInputSupported: field.otherInputSupported } : {}),
             ...(field.otherInputLocator ? { otherInputLocator: field.otherInputLocator } : {}),
             ...(Number.isFinite(field.maxLength) && field.maxLength > 0 ? { maxLength: field.maxLength } : {}),
@@ -514,7 +516,9 @@
       const otherInputSupported = Boolean(other || otherOption);
       let value = "";
       let options = [];
+      let optionLabelRepairs = [];
       let controlType = "text";
+      const optionLabelContext = [label, block.getAttribute("cz-name") || ""].filter(Boolean).join(" ");
 
       if (boxes.length) {
         controlType = "checkbox-group";
@@ -526,7 +530,8 @@
         });
       } else if (select) {
         controlType = "select";
-        options = selectOptions(select);
+        options = selectOptions(select, optionLabelContext);
+        optionLabelRepairs = getOptionLabelRepairs(select, optionLabelContext);
         const selectedOption = select.options[select.selectedIndex];
         const selectedIsOther = select.value === "-1" ||
           [selectedOption?.textContent, selectedOption?.getAttribute("cz-html") || ""]
@@ -534,7 +539,7 @@
         const customValue = String(other?.value || "").trim();
         value = selectedIsOther
           ? (customValue ? "Other: " + customValue : "Other")
-          : selectedOptionText(select);
+          : selectedOptionText(select, optionLabelContext);
       }
 
       const otherMaxLength = Number(other?.getAttribute("maxlength") || 0);
@@ -547,6 +552,7 @@
         value,
         valueState: getControlGroupValueState(boxes.length ? [...boxes, other] : [select, other]),
         options,
+        ...(optionLabelRepairs.length ? { optionLabelRepairs } : {}),
         otherInputSupported,
         ...(otherInputSupported ? {
           otherInputLocator: other ? getDomLocator(other) : "input.J-prop-other, input[name='industryPropOtherValue']"
@@ -876,21 +882,21 @@
     return control.value === "-1" || label === "other" || label === "others" || label === "其他" || label.startsWith("other");
   }
 
-  function selectedOptionText(select) {
+  function selectedOptionText(select, fieldName = "") {
     const option = select?.selectedOptions?.[0] || [...(select?.options || [])].find((item) => item.selected);
     const text = getPreferredOptionLabel([
       option?.getAttribute("cz-html"),
       option?.textContent
-    ]);
+    ], fieldName);
     return /^(请选择|please select)$/i.test(text) ? "" : text;
   }
 
-  function selectOptions(select) {
+  function selectOptions(select, fieldName = "") {
     return [...(select?.options || [])]
       .map((option) => getPreferredOptionLabel([
         option.getAttribute("cz-html"),
         option.textContent
-      ]))
+      ], fieldName))
       .filter((text) => text && !/^(请选择|please select)$/i.test(text));
   }
 
@@ -1027,11 +1033,41 @@
     };
   }
 
-  function getPreferredOptionLabel(values) {
+  function normalizeOptionLabelForField(value, fieldName = "") {
+    const text = cleanText(value);
+    if (!/(分辨率|resolution)/i.test(String(fieldName || ""))) return text;
+
+    // MIC's Resolution options contain U+FFFD in both cz-html and textContent.
+    // In this field only, a numeric-dimension separator has one unambiguous meaning.
+    const match = text.match(/^(\d+)\s*\uFFFD\s*(\d+)(\s*pixels?)?$/i);
+    if (!match) return text;
+    return `${match[1]} × ${match[2]}${match[3] || ""}`;
+  }
+
+  function getPreferredOptionLabel(values, fieldName = "") {
     const candidates = (Array.isArray(values) ? values : [values])
       .map(cleanText)
       .filter(Boolean);
-    return candidates.find((value) => !value.includes("\uFFFD")) || candidates[0] || "";
+    const preferred = candidates.find((value) => !value.includes("\uFFFD")) || candidates[0] || "";
+    return normalizeOptionLabelForField(preferred, fieldName);
+  }
+
+  function getOptionLabelRepairs(select, fieldName = "") {
+    return [...(select?.options || [])].flatMap((option) => {
+      const candidates = [
+        option.getAttribute("cz-html"),
+        option.textContent
+      ].map(cleanText).filter(Boolean);
+      const sourceLabel = candidates.find((value) => !value.includes("\uFFFD")) || candidates[0] || "";
+      const normalizedLabel = normalizeOptionLabelForField(sourceLabel, fieldName);
+      if (!sourceLabel.includes("\uFFFD") || normalizedLabel === sourceLabel) return [];
+      return [{
+        optionValue: String(option.value ?? ""),
+        normalizedLabel,
+        sourceHadReplacementCharacter: true,
+        normalization: "numeric-resolution-separator-to-multiplication-sign"
+      }];
+    });
   }
 
   function getFieldEncodingWarning(sectionName, field) {
@@ -3314,10 +3350,7 @@
 
     const option = explicitOther
       ? findOtherOption()
-      : [...select.options].find((item) =>
-          sameOptionExact(rawValue, item.textContent) ||
-          sameOptionExact(rawValue, item.getAttribute("cz-html") || "")
-        );
+      : [...select.options].find((item) => matchesSelectOptionLabel(rawValue, item, key));
 
     if (option) {
       if (!(await selectOption(option))) return false;
@@ -3332,6 +3365,14 @@
     }
     if (!(await selectOption(otherOption))) return false;
     return fillCompanion(customValue);
+  }
+
+  function matchesSelectOptionLabel(value, option, fieldName = "") {
+    if (!option) return false;
+    return [
+      option.textContent,
+      option.getAttribute("cz-html") || ""
+    ].some((label) => sameOptionExact(value, normalizeOptionLabelForField(label, fieldName)));
   }
 
   function sameOptionExact(value, label) {
@@ -3563,10 +3604,10 @@
     const normalizedAliases = unitAliases(value).map(normalize);
     const option = [...select.options].find((item) => {
       const optionValues = [
-        item.textContent,
+        normalizeOptionLabelForField(item.textContent, key),
         item.value,
         item.getAttribute("cz-unit"),
-        item.getAttribute("cz-html")
+        normalizeOptionLabelForField(item.getAttribute("cz-html") || "", key)
       ].map(normalize);
       return optionValues.some((optionValue) =>
         optionValue && (sameOptionExact(value, optionValue) || normalizedAliases.includes(optionValue))
