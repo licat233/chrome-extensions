@@ -341,7 +341,7 @@ function testNumericZeroIsAValidFobValue() {
 function testFillDoesNotChooseMOQStrategy() {
   const fillFixedPrice = new Function(
     "normalize", "activateFobPriceMode", "getSkuPriceDefaults", "getSkuPriceRows",
-    "fillSkuPriceRows", "syncProdSkuHidden", "enableFobControl", "applyValue",
+    "fillSkuPriceRows", "syncProdSkuHidden", "enableFobControl", "applyValue", "hasNonEmptyValue",
     sliceBetween("  async function fillFixedPrice(", "\n  function getSkuPriceDefaults(") +
       "\nreturn fillFixedPrice;"
   )(
@@ -352,7 +352,8 @@ function testFillDoesNotChooseMOQStrategy() {
     () => {},
     () => {},
     () => {},
-    () => true
+    () => true,
+    value => value !== null && value !== undefined && String(value).trim() !== ""
   );
   const filled = [];
   return fillFixedPrice(() => "", true, filled).then(() => {
