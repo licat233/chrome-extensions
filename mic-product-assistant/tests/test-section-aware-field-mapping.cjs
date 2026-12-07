@@ -174,6 +174,44 @@ function testFillAndReadbackIdentity() {
   assert.equal(wasDirectlyFilled(entries[1], fobFilled), true);
 }
 
+function testFixedPropertyIdentityDoesNotCollideWithCustomPropertiesRoot() {
+  const fixedProperties = [
+    ["运输包装", "prodPacking"],
+    ["规格", "prodStandard"],
+    ["商标", "prodTrademark"],
+    ["原产地", "prodOrigin"]
+  ];
+
+  for (const [key, inputName] of fixedProperties) {
+    const identity = resolveFilledFieldIdentity({
+      key,
+      target: `customProperties input[name='${inputName}']`
+    }, []);
+
+    assert.deepEqual(identity, {
+      section: "产品属性",
+      fieldOrigin: "mic_builtin_property",
+      controlType: "text"
+    }, `${key} must remain a MIC fixed property, not a custom attribute`);
+
+    const fields = [
+      { section: "产品属性", fieldName: key, fieldOrigin: "mic_standard_property", controlType: "text", value: "standard" },
+      { section: "产品属性", fieldName: key, fieldOrigin: "mic_builtin_property", controlType: "text", value: "fixed" }
+    ];
+    assert.equal(
+      findContextFieldForKey(fields, key, identity),
+      fields[1],
+      `${key} readback must resolve to its fixed-property field`
+    );
+  }
+
+  assert.deepEqual(
+    resolveFilledFieldIdentity({ key: "Product Type", target: "customProp Product Type" }, []),
+    { section: "产品属性", fieldOrigin: "user_added_custom_attribute", controlType: "custom-attribute-pair" },
+    "A real customProp row must still be identified as a user-added custom attribute"
+  );
+}
+
 function testExactPropertyMatchingAndUniqueLocators() {
   const exactBlock = {
     querySelector: () => ({ textContent: "Resolution:" }),
@@ -229,6 +267,7 @@ function testSectionRootRegistryIsComplete() {
 function run() {
   testDuplicateFOBFieldIsSectionScoped();
   testFillAndReadbackIdentity();
+  testFixedPropertyIdentityDoesNotCollideWithCustomPropertiesRoot();
   testExactPropertyMatchingAndUniqueLocators();
   testSectionRootRegistryIsComplete();
   console.log("MIC_SECTION_AWARE_FIELD_MAPPING_TEST=PASS");

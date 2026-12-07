@@ -1476,15 +1476,16 @@
 
     // Refresh the MIC candidate list after updating the title, and do not
     // count this field as filled until a matching on-page option is selected.
-    const beforeSnapshot = createCenterWordSnapshot();
     cancelPendingCenterWordFill?.();
+    cancelPendingCenterWordFill = null;
+    const beforeSnapshot = createCenterWordSnapshot();
     const titleBinding = SIMPLE_FIELD_BINDINGS.find((binding) => binding.key === "产品名称");
     const titleControl = titleBinding ? queryBinding(titleBinding) : null;
     if (titleControl) triggerTitleBlurForCenterWords(titleControl);
     const result = await new Promise((resolve) => {
       cancelPendingCenterWordFill = waitForFreshMatchingCenterWord(requestedValues, beforeSnapshot, {
         timeout: 6000,
-        settleDelay: 350,
+        pollInterval: 500,
         onMatch: resolve,
         onTimeout: () => resolve(null)
       });
@@ -1519,63 +1520,45 @@
 
   function waitForFreshMatchingCenterWord(requestedValues, previousSnapshot, options = {}) {
     const timeout = options.timeout ?? 6000;
-    const settleDelay = options.settleDelay ?? 350;
+    const pollInterval = options.pollInterval ?? 500;
     const onMatch = options.onMatch || (() => {});
     const onTimeout = options.onTimeout || (() => {});
-    let observer = null;
+    let pollTimer = 0;
     let timeoutTimer = 0;
-    let settleTimer = 0;
-    let checkFrame = 0;
     let done = false;
 
     const cleanup = () => {
       if (done) return;
       done = true;
+      if (pollTimer) clearTimeout(pollTimer);
       if (timeoutTimer) clearTimeout(timeoutTimer);
-      if (settleTimer) clearTimeout(settleTimer);
-      if (checkFrame) cancelAnimationFrame(checkFrame);
-      observer?.disconnect();
       if (cancelPendingCenterWordFill === cleanup) cancelPendingCenterWordFill = null;
     };
 
-    const runMatch = () => {
-      if (done) return;
-      const result = findMatchingCenterWord(requestedValues);
-      if (!result?.match) return;
-      cleanup();
-      onMatch(result);
-    };
-
-    const selectAfterSettled = () => {
-      if (done) return;
-      if (settleTimer) clearTimeout(settleTimer);
-      settleTimer = setTimeout(runMatch, settleDelay);
-    };
-
     const check = () => {
-      checkFrame = 0;
-      if (done || !isFreshCenterWordState(previousSnapshot)) return;
-      if (findMatchingCenterWord(requestedValues)?.match) selectAfterSettled();
+      pollTimer = 0;
+      if (done) return;
+
+      if (isFreshCenterWordState(previousSnapshot)) {
+        const result = findMatchingCenterWord(requestedValues);
+        if (result?.match) {
+          cleanup();
+          onMatch(result);
+          return;
+        }
+      }
+
+      pollTimer = setTimeout(check, pollInterval);
     };
 
-    const scheduleCheck = () => {
-      if (done || checkFrame) return;
-      checkFrame = requestAnimationFrame(check);
-    };
-
-    const target = getCenterWordObserverTarget();
-    if (target && typeof MutationObserver === "function") {
-      observer = new MutationObserver(scheduleCheck);
-      observer.observe(target, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ["style", "class"]
-      });
-    }
-
-    setTimeout(scheduleCheck, 0);
-    timeoutTimer = setTimeout(() => { cleanup(); onTimeout(); }, timeout);
+    // MIC generates the center-word checkbox list asynchronously after the
+    // product-name blur event. Poll every 500ms until an exact fresh candidate
+    // appears, then clear both timers before selecting it.
+    pollTimer = setTimeout(check, pollInterval);
+    timeoutTimer = setTimeout(() => {
+      cleanup();
+      onTimeout();
+    }, timeout);
     return cleanup;
   }
 
@@ -1617,13 +1600,6 @@
 
   function getCenterWordBox() {
     return document.querySelector(".center-words-box.J-center-words-box, .J-center-words-box, .center-words-box");
-  }
-
-  function getCenterWordObserverTarget() {
-    return document.querySelector(".form-item.center-words, .J-center-words, .center-words")
-      || getCenterWordBox()
-      || document.documentElement
-      || document.body;
   }
 
   function getCenterWordControls() {
@@ -1762,7 +1738,13 @@
     const target = String(item.target || "").toLowerCase();
     const key = normalize(item.key);
 
-    if (target.includes("customprop")) {
+    // Check fixed built-in property controls before custom-row markers.
+    // The section root "customProperties" must not be confused with "customProp".
+    if (/prodpacking|prodstandard|prodtrademark|prodorigin/.test(target)) {
+      return { section: "产品属性", fieldOrigin: "mic_builtin_property", controlType: "text" };
+    }
+    if (target === "customprop" || target.startsWith("customprop ") ||
+        target.includes("custompropname") || target.includes("custompropvalue")) {
       return { section: "产品属性", fieldOrigin: "user_added_custom_attribute", controlType: "custom-attribute-pair" };
     }
     if (key === normalize("FOB价格模式") || target.includes("fobpricetype")) {
@@ -1770,9 +1752,6 @@
     }
     if (target.includes("j-stand-prop")) {
       return { section: "产品属性", fieldOrigin: "mic_standard_property" };
-    }
-    if (/prodpacking|prodstandard|prodtrademark|prodorigin/.test(target)) {
-      return { section: "产品属性", fieldOrigin: "mic_builtin_property" };
     }
     if (/sku|ladder|reference|negotiate/.test(target)) {
       return { section: "FOB价格设置" };

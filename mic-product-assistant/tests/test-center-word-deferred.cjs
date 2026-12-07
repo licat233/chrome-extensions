@@ -90,6 +90,7 @@ return fillCenterWord;`
     () => ({ value: "Electronic Shelf Label" }),
     () => { blurred += 1; },
     (_values, _previous, opts) => {
+      assert.equal(opts.pollInterval, 500, "Center-word candidates must be checked every 500ms");
       queueMicrotask(() => {
         if (mockMatch) opts.onMatch({ match: { word: "label" }, controls: [] });
         else opts.onTimeout();
@@ -104,7 +105,85 @@ return fillCenterWord;`
   return { fill, getSelected: () => selected, getBlurred: () => blurred };
 }
 
+function testSetTimeoutPollingAndCleanup() {
+  const waitSource = functionSource(
+    "  function waitForFreshMatchingCenterWord(",
+    "\n  function createCenterWordSnapshot("
+  );
+
+  function makeHarness() {
+    const timers = [];
+    let fresh = false;
+    let match = null;
+    const setTimeout = (callback, delay) => {
+      const timer = { callback, delay, active: true };
+      timers.push(timer);
+      return timer;
+    };
+    const clearTimeout = timer => {
+      if (timer) timer.active = false;
+    };
+    const wait = new Function(
+      "setTimeout", "clearTimeout", "isFreshCenterWordState", "findMatchingCenterWord",
+      `let cancelPendingCenterWordFill = null;\n${waitSource}\nreturn waitForFreshMatchingCenterWord;`
+    )(
+      setTimeout,
+      clearTimeout,
+      () => fresh,
+      () => match
+    );
+    return {
+      wait,
+      setFresh: value => { fresh = value; },
+      setMatch: value => { match = value; },
+      activeDelays: () => timers.filter(timer => timer.active).map(timer => timer.delay).sort((a, b) => a - b),
+      run: delay => {
+        const timer = timers.find(item => item.active && item.delay === delay);
+        assert.ok(timer, `Expected an active ${delay}ms timer`);
+        timer.active = false;
+        timer.callback();
+      }
+    };
+  }
+
+  const success = makeHarness();
+  let matched = null;
+  let timedOut = false;
+  success.wait(["label"], {}, {
+    timeout: 3000,
+    pollInterval: 500,
+    onMatch: result => { matched = result; },
+    onTimeout: () => { timedOut = true; }
+  });
+  assert.deepEqual(success.activeDelays(), [500, 3000], "The first check must occur after 500ms");
+  success.run(500);
+  assert.equal(matched, null, "No candidate should be selected before MIC generates it");
+  assert.deepEqual(success.activeDelays(), [500, 3000], "A missing candidate must schedule another 500ms check");
+
+  const expected = { match: { word: "label" }, controls: [] };
+  success.setFresh(true);
+  success.setMatch(expected);
+  success.run(500);
+  assert.equal(matched, expected, "The exact fresh candidate should be returned");
+  assert.equal(timedOut, false);
+  assert.deepEqual(success.activeDelays(), [], "Successful selection must clear both polling and timeout timers");
+
+  const timeout = makeHarness();
+  let timeoutCalled = false;
+  timeout.wait(["label"], {}, {
+    timeout: 1500,
+    pollInterval: 500,
+    onMatch: () => assert.fail("A missing candidate must not be selected"),
+    onTimeout: () => { timeoutCalled = true; }
+  });
+  timeout.run(1500);
+  assert.equal(timeoutCalled, true, "The wait must stop after the configured timeout");
+  assert.deepEqual(timeout.activeDelays(), [], "Timeout must clear the pending polling timer");
+}
+
 async function run() {
+  testSetTimeoutPollingAndCleanup();
+
   const match = fillCenterWordWith(true);
   const filled = [];
   await match.fill(() => "label", true, filled);
@@ -121,8 +200,10 @@ async function run() {
   assert.equal(notFilled.length, 0, "Missing live match must not be reported as successful fill");
 
   assert.match(source, /await fillCenterWord\(get, shouldApply, filled\)/);
-  assert.match(source, /const onTimeout = options\.onTimeout/);
-  assert.match(source, /cleanup\(\); onTimeout\(\)/);
+  assert.match(source, /const pollInterval = options\.pollInterval \?\? 500/);
+  assert.match(source, /pollTimer = setTimeout\(check, pollInterval\)/);
+  assert.match(source, /if \(pollTimer\) clearTimeout\(pollTimer\)/);
+  assert.match(source, /cleanup\(\);\s*onTimeout\(\)/);
   console.log("MIC_CENTER_WORD_DEFERRED_TEST=PASS");
 }
 
