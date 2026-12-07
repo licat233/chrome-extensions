@@ -24,6 +24,7 @@ function makeFill({ onChange = () => {} } = {}) {
   const fill = new Function(
     "normalize",
     "sameOptionExact",
+    "normalizeOptionLabelForField",
     "triggerFieldFocus",
     "syncSelectAttribute",
     "dispatchEditableEvents",
@@ -36,6 +37,7 @@ function makeFill({ onChange = () => {} } = {}) {
   )(
     normalize,
     (a, b) => normalize(a) === normalize(b),
+    value => String(value || ""),
     () => events.push("focus"),
     () => events.push("sync"),
     control => {
