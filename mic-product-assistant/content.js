@@ -1875,22 +1875,64 @@
     };
   }
 
-  async function fillKeywords(entries, shouldApply, filled) {
-    const exactEntries = new Map(entries.map((entry) => [normalize(entry.key), entry.value]));
-    const joined = exactEntries.get(normalize("关键词")) || exactEntries.get(normalize("keywords")) || "";
-    const values = joined ? splitValues(joined) : [];
-    for (let index = 1; index <= 20; index += 1) {
-      const single = exactEntries.get(normalize(`关键词${index}`)) || exactEntries.get(normalize(`keyword${index}`));
-      if (single) values[index - 1] = single;
+  function collectKeywordValues(entries) {
+    const values = [];
+    const numberedValues = new Map();
+    const joinedKeys = new Set([normalize("关键词"), normalize("keyword"), normalize("keywords")]);
+
+    for (const entry of entries || []) {
+      const key = normalize(entry.key);
+      if (joinedKeys.has(key)) {
+        // Keep repeated "关键词：" rows in their original order instead of
+        // collapsing them into a Map where only the final row survives.
+        values.push(...splitValues(entry.value));
+        continue;
+      }
+
+      const numbered = key.match(/^(?:关键词|keywords?)(\d+)$/);
+      if (numbered) {
+        const single = splitValues(entry.value)[0];
+        if (single) numberedValues.set(Number(numbered[1]), single);
+      }
     }
 
-    const keywordValues = values.filter(Boolean).slice(0, 20);
+    // Explicitly numbered slots override the corresponding position when both
+    // canonical joined rows and numbered fields are supplied.
+    for (const [slot, value] of numberedValues) {
+      values[slot - 1] = value;
+    }
+
+    return values.filter(Boolean).slice(0, 20);
+  }
+
+  async function fillKeywords(entries, shouldApply, filled) {
+    const keywordValues = collectKeywordValues(entries);
     for (let index = 0; index < keywordValues.length; index += 1) {
-      const control = await getSequentialKeywordControl(index, shouldApply);
-      if (!control) break;
+      const key = index === 0 ? "关键词" : "关键词" + (index + 1);
+      const target = "textarea[name='prodKeyword'] #" + (index + 1);
       const value = keywordValues[index];
-      if (shouldApply && !applyValue(control, value, `关键词${index + 1}`)) break;
-      filled.push({ key: index === 0 ? "关键词" : `关键词${index + 1}`, value, target: `textarea[name='prodKeyword'] #${index + 1}`, score: 120 });
+      const control = await getSequentialKeywordControl(index, shouldApply);
+      if (!control) {
+        if (shouldApply) {
+          recordFillIssue(
+            key,
+            "KEYWORD_SLOT_NOT_CREATED",
+            "MIC 未能创建第 " + (index + 1) + " 个关键词输入框，后续关键词未填充。",
+            { expected: value, target }
+          );
+        }
+        break;
+      }
+      if (shouldApply && !applyValue(control, value, key)) {
+        recordFillIssue(
+          key,
+          "KEYWORD_FILL_FAILED",
+          "第 " + (index + 1) + " 个关键词未能写入 MIC 输入框。",
+          { expected: value, target }
+        );
+        break;
+      }
+      filled.push({ key, value, target, score: 120 });
     }
   }
 

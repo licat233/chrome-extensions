@@ -39,6 +39,10 @@ jobs:
         working-directory: mic-product-assistant
         run: node tests/test-fill-validation.cjs
 
+      - name: Repeated keyword rows and dynamic keyword slots regression
+        working-directory: mic-product-assistant
+        run: node tests/test-keyword-fill.cjs
+
       - name: Section-aware field mapping regression
         working-directory: mic-product-assistant
         run: node tests/test-section-aware-field-mapping.cjs
