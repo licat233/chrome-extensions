@@ -221,3 +221,11 @@
 - 明确要求按规格价格但缺少已选策略或明确策略时，报告 `MOQ_STRATEGY_REQUIRED`。
 - 可洽谈模式已支持读取，但隐藏 `prodSku` 同步尚未经过真实回读验证，写入继续 FAIL-CLOSED。
 - 新增正确实时 DOM 回归测试，覆盖规格组结构、FOB 枚举、MOQ 策略及 mode 0 动态标签。
+
+## 0.3.18｜公共类目 Schema 保留 FOB 价格模式
+
+- 修复 Category Form Schema 投影时错误排除 FOB价格模式的问题；该字段属于 MIC 内置 Bulk Fill 字段，不再列入非 Bulk Fill 排除名单。
+- FOB价格模式导出真实选项、active/disabled、DOM scope 与 domIndex；公共 Schema 继续删除当前产品的 value/valueState，避免将某个产品的商业选择带入通用模板。
+- 继续排除产品分组等页面专属状态；若 MIC 页面未找到真实 FOB 模式控件，不创建虚构字段。
+- 新增 Category Schema 导出回归测试，覆盖字段保留、当前值剔除、控件状态及缺少控件时不生成虚构字段。
+- 更新后重新加载 Chrome 扩展并刷新 MIC 页面，再重新导出 Electronic Price Tag 类目的 Category Form Schema。不要手工编辑旧 JSON 补字段。

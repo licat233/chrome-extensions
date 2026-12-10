@@ -49,9 +49,21 @@ const getFobPriceModeLabel = new Function(
 
 const extractFobPricing = new Function(
   "findSectionRoot", "addFobControlField", "addFobChoiceGroupField", "getSkuPriceRows", "getControlGroupValueState", "getFobPriceModeLabel",
+  "isVisible", "getScopedDomIndex", "isRequiredField", "SECTION_ROOTS",
   sliceBetween("  function extractFobPricing(", "\n  function extractUnit(") +
     "\nreturn extractFobPricing;"
-)(() => currentRoot, addFobControlField, addFobChoiceGroupField, root => root.rows, getControlGroupValueState, getFobPriceModeLabel);
+)(
+  () => currentRoot,
+  addFobControlField,
+  addFobChoiceGroupField,
+  root => root.rows,
+  getControlGroupValueState,
+  getFobPriceModeLabel,
+  isVisible,
+  getScopedDomIndex,
+  isRequiredField,
+  SECTION_ROOTS
+);
 
 function input(name, value, options = {}) {
   return {

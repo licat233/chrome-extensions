@@ -330,7 +330,12 @@ function testCategorySchemaPreservesDisabledState() {
   assert.equal(Object.hasOwn(stock, "value"), false, "Category Schema must not retain product values");
   assert.equal(Object.hasOwn(moq, "valueState"), false, "Category Schema must not retain current-page value state");
   assert.equal(Object.hasOwn(stock, "valueState"), false, "Category Schema must not retain current-page value state");
-  assert.equal(fields.some(field => field.fieldName === "FOB价格模式"), false);
+  const fobMode = fields.find(field => field.fieldName === "FOB价格模式");
+  assert.ok(fobMode, "Category Schema must retain the real FOB price mode field");
+  assert.equal(fobMode.controlType, "radio-group");
+
+  assert.equal(Object.hasOwn(fobMode, "value"), false, "Category Schema must not retain the current FOB mode selection");
+  assert.equal(Object.hasOwn(fobMode, "valueState"), false, "Category Schema must not retain the current FOB mode value state");
   assert.equal(fields.some(field => field.fieldName === "当前产品自定义属性"), false);
 }
 
