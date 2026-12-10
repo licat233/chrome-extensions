@@ -147,6 +147,8 @@ jobs:
             - v0.3.16：修复 MIC Resolution 选项源文本中的 U+FFFD 分隔符；仅对分辨率数字维度模式恢复为 ×，Context / Category Schema 导出修复记录，填充时按相同规则匹配原始 DOM
             - v0.3.17：修复 FOB SKU 行提取与填充/隐藏 prodSku 同步的 DOM 作用域不一致；按 Context 相同 FOB 根节点定位规格 MOQ、商品编码、库存和单价；数值 0 不再被当作空值，写入失败不再计入已填充
             - v0.3.18：修复 Category Form Schema 错误排除 FOB价格模式；保留真实选项、active/disabled 和 DOM 定位元数据，同时剔除当前产品选中值；继续排除产品分组等页面专属状态
+            - v0.3.19：修复重复“关键词：内容”行被 Map 覆盖、最终只保留最后一条关键词的问题；兼容重复行、分号合并行及编号字段
+            - v0.3.19：关键词动态输入框创建或写入失败时，明确报告失败槽位；新增 10 条关键词及部分失败回归测试
           - **MIC Course Video Link Downloader v__VIDEO_VERSION__**
           
           ## 安装
