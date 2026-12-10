@@ -303,7 +303,7 @@
             return [];
           }
 
-          if (["产品分组", "FOB价格模式"].includes(bulkFillFieldName)) {
+          if (bulkFillFieldName === "产品分组") {
             excludedNonBulkFillFields.push({
               section: section.name,
               fieldName: field.fieldName
@@ -672,15 +672,26 @@
     // The live MIC form explicitly defines fobPriceType values 0, 1, 2 and 3.
     // Never infer a commercial price mode from DOM order when the value is absent.
     const activeMode = /^[0-3]$/.test(selectedModeValue) ? selectedModeValue : "";
-    addField(section, {
-      fieldName: "FOB价格模式",
-      bulkFillFieldName: "FOB价格模式",
-      controlType: "radio-group",
-      value: getFobPriceModeLabel(activeMode, root),
-      valueState: getControlGroupValueState(modeControls),
-      options: ["一口价销售", "按规格价格销售", "阶梯价销售", "区间价销售", "可洽谈"],
-      domLocator: "input[name='fobPriceType']"
-    });
+    // FOB price mode is a real Bulk Fill field. Keep its structure in the
+    // reusable Category Schema, but never copy the current product's selection.
+    if (modeControls.length) {
+      addField(section, {
+        fieldName: "FOB价格模式",
+        bulkFillFieldName: "FOB价格模式",
+        fieldOrigin: "mic_builtin",
+        fieldType: "页面字段（MIC 默认）",
+        required: isRequiredField(modeControls[0].closest(".form-item")),
+        controlType: "radio-group",
+        value: getFobPriceModeLabel(activeMode, root),
+        valueState: getControlGroupValueState(modeControls),
+        options: ["一口价销售", "按规格价格销售", "阶梯价销售", "区间价销售", "可洽谈"],
+        active: modeControls.some((item) => !item.disabled && isVisible(item.closest("label") || item)),
+        disabled: modeControls.every((item) => Boolean(item.disabled)),
+        domLocator: "input[name='fobPriceType']",
+        domScope: SECTION_ROOTS.specSku,
+        domIndex: getScopedDomIndex(SECTION_ROOTS.specSku, modeControls[0])
+      });
+    }
 
     // The MOQ strategy is a separate radio group inside the SKU-price panel.
     // It may exist in the DOM while the panel is hidden and its controls disabled.
